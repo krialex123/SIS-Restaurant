@@ -1,0 +1,48 @@
+
+name: CI SIS-Restaurant
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas-docker:
+    name: Pruebas automatizadas Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Ejecutar pruebas
+        run: docker compose --profile pruebas run --rm --build pruebas
+
+  compilacion-windows:
+    name: Compilacion completa Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restaurar dependencias
+        run: dotnet restore POS-CAFETERIA-G.slnx
+
+      - name: Compilar solucion
+        run: dotnet build POS-CAFETERIA-G.slnx --configuration Release --no-restore
