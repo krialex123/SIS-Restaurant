@@ -1,0 +1,32 @@
+# .NET / IDE
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+**/TestResults/
+coverage/
+*.trx
+# Local databases and secrets
+*.db
+*.db-shm
+*.db-wal
+*.cobro-pendiente
+*.cobro-pendiente.lock
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+# Temporary Office files
+~$*
+*.tmp
+
+# Docker / CI artifacts
+**/TestResults/
+*.db
+*.db-shm
+*.db-wal

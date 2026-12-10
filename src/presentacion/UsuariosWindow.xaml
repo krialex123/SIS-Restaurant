@@ -1,0 +1,50 @@
+<Window x:Class="CafeDeMamaOliPOS.UsuariosWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Usuarios | Café de Mamá Oli" Width="780" Height="720"
+        MinWidth="620" MinHeight="580" WindowStartupLocation="CenterOwner"
+        Background="#FFF7F7" FontFamily="Segoe UI">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*" MinHeight="100"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="Usuarios y permisos" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+            <TextBlock Text="Seleccione una cuenta para editarla o presione Nuevo usuario para crear otra." TextWrapping="Wrap"/>
+        </StackPanel>
+        <DataGrid Grid.Row="1" x:Name="UsuariosGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                  CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow"
+                  SelectionChanged="UsuariosGrid_SelectionChanged">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="60"/>
+                <DataGridTextColumn Header="Usuario" Binding="{Binding NombreUsuario}" Width="*"/>
+                <DataGridTextColumn Header="Rol" Binding="{Binding Rol}" Width="150"/>
+                <DataGridCheckBoxColumn Header="Activo" Binding="{Binding Activo}" Width="90"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <StackPanel Grid.Row="2" Margin="0,12,0,0" x:Name="Formulario">
+            <TextBlock x:Name="ModoText" Text="Nuevo usuario" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,8"/>
+            <TextBlock Text="Nombre de usuario"/>
+            <TextBox x:Name="NombreText" Margin="0,3,0,8" Height="28"/>
+            <TextBlock Text="Rol del usuario"/>
+            <ComboBox x:Name="RolCombo" Height="28" Margin="0,3,0,8"/>
+            <TextBlock Text="Nueva contraseña (mínimo 6 caracteres; vacía para conservarla al editar)" TextWrapping="Wrap"/>
+            <PasswordBox x:Name="NuevaClave" Height="28" Margin="0,3,0,8"/>
+            <TextBlock Text="Confirmar nueva contraseña"/>
+            <PasswordBox x:Name="ConfirmarNuevaClave" Height="28" Margin="0,3,0,8"/>
+            <TextBlock Text="Contraseña actual del administrador conectado"/>
+            <PasswordBox x:Name="ClaveAdmin" Height="28" Margin="0,3,0,10"/>
+            <WrapPanel Margin="0,0,0,8">
+                <Button Content="Nuevo usuario" Click="Nuevo_Click" Padding="10,5" Margin="0,0,8,4"/>
+                <Button x:Name="CrearButton" Content="Crear usuario" Click="Crear_Click" Padding="10,5" Margin="0,0,8,4"/>
+                <Button x:Name="ActualizarButton" Content="Actualizar" Click="Actualizar_Click" Background="#B91C1C" Foreground="White" Padding="12,5" Margin="0,0,8,4"/>
+                <Button x:Name="EstadoButton" Content="Activar / Desactivar" Click="Estado_Click" Padding="10,5" Margin="0,0,8,4"/>
+                <Button Content="Refrescar" Click="Refrescar_Click" Padding="10,5" Margin="0,0,8,4"/>
+                <Button Content="Cerrar" Click="Cerrar_Click" Padding="10,5" Margin="0,0,8,4"/>
+            </WrapPanel>
+            <TextBlock x:Name="EstadoText" Foreground="#B91C1C" TextWrapping="Wrap"/>
+        </StackPanel>
+    </Grid>
+</Window>

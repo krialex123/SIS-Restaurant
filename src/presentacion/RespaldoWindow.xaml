@@ -1,0 +1,16 @@
+<Window x:Class="CafeDeMamaOliPOS.RespaldoWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Respaldo | Café de Mamá Oli" Width="710" Height="440" MinWidth="550" MinHeight="380" WindowStartupLocation="CenterOwner" Background="#FFF7F7" FontFamily="Segoe UI">
+    <Window.Resources><ResourceDictionary Source="EstilosVentanas.xaml"/></Window.Resources>
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel Margin="24" x:Name="Formulario">
+   <TextBlock Text="Respaldo y recuperación" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+   <TextBlock Text="Crea una copia consistente de SQLite o recupera un respaldo en un archivo independiente. La base activa nunca se sobrescribe." TextWrapping="Wrap" Margin="0,8,0,16"/>
+   <TextBlock Text="Confirme su contraseña de administrador"/>
+   <PasswordBox x:Name="ClaveAdmin" Height="30" Margin="0,4,0,16"/>
+   <Button Content="Crear respaldo SQLite" Click="Crear_Click" Background="#B91C1C" Foreground="White" Height="36" Margin="0,0,0,10"/>
+   <Button Content="Recuperar respaldo en una copia nueva" Click="Recuperar_Click" Height="36" Margin="0,0,0,10"/>
+   <TextBlock Text="La copia contiene datos comerciales y hashes de contraseñas. Guárdela en una ubicación protegida. Para probar una copia recuperada, cierre el POS y seleccione esa ruta mediante RUTA_DB." TextWrapping="Wrap" Foreground="#475569" Margin="0,4,0,12"/>
+   <TextBlock x:Name="EstadoText" TextWrapping="Wrap" Foreground="#B91C1C" Margin="0,0,0,10"/>
+   <Button Content="Cerrar" Click="Cerrar_Click" Width="95" HorizontalAlignment="Right" Height="30"/>
+  </StackPanel>
+ </ScrollViewer>
+</Window>

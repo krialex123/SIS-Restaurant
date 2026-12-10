@@ -1,0 +1,43 @@
+<Window x:Class="CafeDeMamaOliPOS.AnulacionesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Anulaciones | Café de Mamá Oli" Width="990" Height="660" MinWidth="760" MinHeight="560"
+        WindowStartupLocation="CenterOwner" Background="#FFF7F7" FontFamily="Segoe UI">
+    <Window.Resources><ResourceDictionary Source="EstilosVentanas.xaml"/></Window.Resources>
+    <Grid Margin="24">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="Anulación de ventas internas" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+            <TextBlock Text="Solo ventas del turno original abierto. Se conservan pagos y comprobantes; no se modifican cierres anteriores." TextWrapping="Wrap"/>
+        </StackPanel>
+        <DataGrid Grid.Row="1" x:Name="VentasGrid" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" SelectionChanged="Seleccion_Click">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Venta" Binding="{Binding VentaId}" Width="55"/>
+                <DataGridTextColumn Header="Turno" Binding="{Binding TurnoId}" Width="55"/>
+                <DataGridTextColumn Header="Fecha Perú" Binding="{Binding FechaPeru, StringFormat=g}" Width="125"/>
+                <DataGridTextColumn Header="Comprobante" Binding="{Binding Comprobante}" Width="125"/>
+                <DataGridTextColumn Header="Cliente" Binding="{Binding Cliente}" Width="*"/>
+                <DataGridTextColumn Header="Pago" Binding="{Binding Metodo}" Width="75"/>
+                <DataGridTextColumn Header="S/" Binding="{Binding Total, StringFormat=F2}" Width="65"/>
+                <DataGridTextColumn Header="Estado" Binding="{Binding Estado}" Width="90"/>
+                <DataGridTextColumn Header="Motivo" Binding="{Binding Motivo}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock x:Name="SeleccionText" Text="Seleccione una venta" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="Motivo de anulación (obligatorio)" Margin="0,8,0,2"/>
+            <TextBox x:Name="MotivoText" MaxLength="250" Height="30"/>
+            <TextBlock Text="Contraseña del administrador de la sesión" Margin="0,8,0,2"/>
+            <PasswordBox x:Name="ClaveText" Height="30"/>
+            <CheckBox x:Name="ExternoCheck" Content="Confirmo que el reembolso digital fue verificado externamente" Margin="0,8,0,2" IsEnabled="False"/>
+            <TextBox x:Name="ReferenciaText" MaxLength="150" Height="28" IsEnabled="False" ToolTip="Referencia del reembolso externo"/>
+            <TextBlock Text="El sistema no devuelve dinero por sí solo. Verifique la entrega o transferencia y no repita un reembolso ante errores." TextWrapping="Wrap" Foreground="#475569" Margin="0,6,0,0"/>
+            <TextBlock x:Name="EstadoText" Foreground="#991B1B" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="ActualizarButton" Content="Actualizar" Click="Actualizar_Click" Padding="14,8" Margin="0,0,8,0"/>
+            <Button x:Name="AnularButton" Content="Registrar anulación" Click="Anular_Click" Padding="14,8" Background="#B91C1C" Foreground="White" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button Content="Cerrar" Click="Cerrar_Click" Padding="14,8"/>
+        </StackPanel>
+    </Grid>
+</Window>
