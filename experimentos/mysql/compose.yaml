@@ -1,0 +1,27 @@
+name: sis-fase1-mysql
+services:
+  mysql-prueba:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: sis_prueba
+      MYSQL_USER: prueba
+      MYSQL_PASSWORD: ${CLAVE_PRUEBA:?Genera una clave temporal}
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u prueba sis_prueba -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  verifica:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    depends_on:
+      mysql-prueba:
+        condition: service_healthy
+    environment:
+      MYSQL_PASSWORD: ${CLAVE_PRUEBA:?Genera una clave temporal}
+    volumes:
+      - ../..:/fuente:ro
+    working_dir: /tmp/prueba
+    command: ["sh", "-ec", "cp /fuente/Directory.Build.props /fuente/global.json /fuente/experimentos/mysql/Prueba.csproj /fuente/experimentos/mysql/Program.cs . && dotnet run --project Prueba.csproj"]
