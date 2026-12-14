@@ -70,6 +70,41 @@ public class EndpointsTests
     }
 
     [Fact]
+    public async Task Carta_RespetaRelacionesYTiposDelContratoWeb()
+    {
+        using var servidor = CrearServidor("Development");
+        using var cliente = servidor.CreateClient();
+        using var json = JsonDocument.Parse(
+            await cliente.GetStringAsync("/api/v1/public/carta"));
+        var carta = json.RootElement;
+        Assert.True(carta.GetProperty("version").GetInt32() > 0);
+        _ = carta.GetProperty("restauranteDisponible").GetBoolean();
+
+        var categorias = new HashSet<Guid>();
+        foreach (var categoria in carta.GetProperty("categorias").EnumerateArray())
+        {
+            var id = categoria.GetProperty("id").GetGuid();
+            Assert.NotEqual(Guid.Empty, id);
+            Assert.True(categorias.Add(id), "Categoría duplicada");
+            Assert.False(string.IsNullOrWhiteSpace(categoria.GetProperty("nombre").GetString()));
+        }
+
+        var productos = new HashSet<Guid>();
+        foreach (var producto in carta.GetProperty("productos").EnumerateArray())
+        {
+            Assert.True(productos.Add(producto.GetProperty("id").GetGuid()), "Producto duplicado");
+            Assert.Contains(producto.GetProperty("categoriaId").GetGuid(), categorias);
+            Assert.False(string.IsNullOrWhiteSpace(producto.GetProperty("nombre").GetString()));
+            _ = producto.GetProperty("descripcion").GetString();
+            _ = producto.GetProperty("imagenUrl").GetString();
+            _ = producto.GetProperty("disponible").GetBoolean();
+            var precio = producto.GetProperty("precio").GetDecimal();
+            Assert.Equal(decimal.Round(precio, 2), precio);
+        }
+        Assert.NotEmpty(productos);
+    }
+
+    [Fact]
     public async Task Mesas_PertenecenASalonesDelMismoRestaurante()
     {
         using var servidor = CrearServidor("Development");
