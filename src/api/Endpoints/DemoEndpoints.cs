@@ -86,21 +86,20 @@ public static class DemoEndpoints
             .WithName("ObtenerSalonesDemo")
             .WithTags("Salones");
 
-
-// Mesas del restaurante.
-app.MapGet("/api/v1/pos/mesas", () =>
-    Results.Ok(
-        Enumerable.Range(1, 5).Select(numero => new
-        {
-            id = Guid.Parse(
-                $"550e8400-e29b-41d4-a717-{numero:D12}"),
-            restauranteId,
-            salonId,
-            numero,
-            capacidad = 4,
-            activo = true
-        })))
-    .WithName("ObtenerMesasDemo")
-    .WithTags("Mesas");
+        // Mesas del restaurante.
+        app.MapGet("/api/v1/pos/mesas", () =>
+            Results.Ok(
+                Enumerable.Range(1, 5).Select(numero => new
+                {
+                    id = Guid.Parse(
+                        $"550e8400-e29b-41d4-a717-{numero:D12}"),
+                    restauranteId,
+                    salonId,
+                    numero,
+                    capacidad = 4,
+                    activo = true
+                })))
+            .WithName("ObtenerMesasDemo")
+            .WithTags("Mesas");
     }
 }

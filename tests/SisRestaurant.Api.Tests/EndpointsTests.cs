@@ -70,6 +70,31 @@ public class EndpointsTests
     }
 
     [Fact]
+    public async Task Mesas_PertenecenASalonesDelMismoRestaurante()
+    {
+        using var servidor = CrearServidor("Development");
+        using var cliente = servidor.CreateClient();
+        using var salones = JsonDocument.Parse(
+            await cliente.GetStringAsync("/api/v1/pos/salones"));
+        using var mesas = JsonDocument.Parse(
+            await cliente.GetStringAsync("/api/v1/pos/mesas"));
+
+        var restaurantesPorSalon = salones.RootElement.EnumerateArray()
+            .ToDictionary(s => s.GetProperty("id").GetGuid(),
+                          s => s.GetProperty("restauranteId").GetGuid());
+
+        Assert.NotEmpty(mesas.RootElement.EnumerateArray());
+        foreach (var mesa in mesas.RootElement.EnumerateArray())
+        {
+            var salonId = mesa.GetProperty("salonId").GetGuid();
+            Assert.True(restaurantesPorSalon.TryGetValue(salonId, out var restauranteId),
+                $"No existe el salón {salonId} de la mesa {mesa.GetProperty("id").GetGuid()}.");
+            Assert.NotEqual(Guid.Empty, restauranteId);
+            Assert.Equal(restauranteId, mesa.GetProperty("restauranteId").GetGuid());
+        }
+    }
+
+    [Fact]
     public async Task Mesas_ContieneIdentificadoresUnicos()
     {
         using var servidor = CrearServidor("Development");
