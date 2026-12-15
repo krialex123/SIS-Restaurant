@@ -45,7 +45,15 @@ else
                         @if (_producto.Disponible)
                         {
                             <div class="lbl">Cantidad</div>
-                            <SelectorCantidad @bind-Valor="_cantidad" />
+                            <SelectorCantidad @bind-Valor="Cantidad" />
+                            @if (_cantidad >= CarritoState.CantidadMaxima && _aviso is null)
+                            {
+                                <div class="help">@CarritoState.MensajeCantidadMaxima</div>
+                            }
+                            @if (_aviso is not null)
+                            {
+                                <div class="aviso" role="alert">⚠️ @_aviso</div>
+                            }
 
                             <label class="lbl" for="observacion">Observación para cocina (opcional)</label>
                             <textarea id="observacion" @bind="_observacion" @bind:event="oninput" maxlength="@CarritoState.ObservacionMaxima" placeholder="Ej.: sin cebolla"></textarea>
@@ -72,7 +80,18 @@ else
     private string? _error;
     private bool _cargando = true;
     private int _cantidad = 1;
+    private string? _aviso;
     private string? _observacion;
+
+    private int Cantidad
+    {
+        get => _cantidad;
+        set
+        {
+            _cantidad = value;
+            _aviso = null;
+        }
+    }
 
     [Parameter]
     public Guid Id { get; set; }
@@ -86,6 +105,7 @@ else
 
         _cargando = true;
         _cantidad = 1;
+        _aviso = null;
         _observacion = null;
         try
         {
@@ -105,10 +125,22 @@ else
 
     private void Agregar()
     {
-        if (_producto is not null && Carrito.Agregar(_producto, _cantidad, _observacion) == ResultadoAgregar.Agregado)
+        if (_producto is null)
         {
-            Toast.Mostrar($"✅ {_cantidad} × {_producto.Nombre} agregado");
-            Nav.NavigateTo("carta");
+            return;
+        }
+
+        switch (Carrito.Agregar(_producto, _cantidad, _observacion))
+        {
+            case ResultadoAgregar.Agregado:
+                Toast.Mostrar($"✅ {_cantidad} × {_producto.Nombre} agregado");
+                Nav.NavigateTo("carta");
+                break;
+            case ResultadoAgregar.CantidadMaximaSuperada:
+                // Se queda en la página: el carrito no cambió y el usuario puede ajustar la cantidad.
+                _aviso = $"{CarritoState.MensajeCantidadMaxima}. Ya tienes algunas en el carrito: baja la cantidad.";
+                Toast.Mostrar($"⚠️ {CarritoState.MensajeCantidadMaxima}", esError: true);
+                break;
         }
     }
 }

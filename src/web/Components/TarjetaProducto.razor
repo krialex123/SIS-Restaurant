@@ -29,9 +29,14 @@
 
     private void Agregar()
     {
-        if (Carrito.Agregar(Producto) == ResultadoAgregar.Agregado)
+        switch (Carrito.Agregar(Producto))
         {
-            Toast.Mostrar($"✅ {Producto.Nombre} agregado");
+            case ResultadoAgregar.Agregado:
+                Toast.Mostrar($"✅ {Producto.Nombre} agregado");
+                break;
+            case ResultadoAgregar.CantidadMaximaSuperada:
+                Toast.Mostrar($"⚠️ {CarritoState.MensajeCantidadMaxima}", esError: true);
+                break;
         }
     }
 }

@@ -7,7 +7,29 @@ public enum ResultadoAgregar
 {
     Agregado,
     NoDisponible,
+    /// <summary>La cantidad pedida es menor que 1.</summary>
     CantidadInvalida,
+
+    /// <summary>
+    /// Agregar esa cantidad dejaría la línea por encima de <see cref="CarritoState.CantidadMaxima"/>.
+    /// El carrito no cambia.
+    /// </summary>
+    CantidadMaximaSuperada,
+}
+
+public enum ResultadoCambio
+{
+    /// <summary>La cantidad se actualizó.</summary>
+    Cambiado,
+
+    /// <summary>La cantidad era menor que 1 y la línea se quitó.</summary>
+    Quitado,
+
+    /// <summary>La cantidad pedida supera <see cref="CarritoState.CantidadMaxima"/>. La línea no cambia.</summary>
+    CantidadMaximaSuperada,
+
+    /// <summary>La línea ya no está en el carrito.</summary>
+    NoEncontrado,
 }
 
 /// <summary>
@@ -23,6 +45,9 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     private readonly List<ItemCarrito> _items = [];
     private bool _iniciado;
+
+    /// <summary>Texto para el usuario cuando se rechaza una cantidad por superar el máximo por línea.</summary>
+    public static string MensajeCantidadMaxima => $"Máximo {CantidadMaxima} unidades por producto";
 
     public IReadOnlyList<ItemCarrito> Items => _items;
 
@@ -60,6 +85,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                     _items.Add(new ItemCarrito
                     {
                         Producto = linea.Producto,
+                        // Datos guardados alterados a mano: se normaliza al rango válido (no es una acción del usuario).
                         Cantidad = Math.Clamp(linea.Cantidad, 1, CantidadMaxima),
                         Observacion = Normalizar(linea.Observacion),
                     });
@@ -86,6 +112,10 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         OnChange?.Invoke();
     }
 
+    /// <summary>
+    /// Agrega un producto. Si el resultado no es <see cref="ResultadoAgregar.Agregado"/> el carrito no cambia.
+    /// Una línea (producto + observación) nunca supera <see cref="CantidadMaxima"/>: pasarse se rechaza, no se recorta.
+    /// </summary>
     public ResultadoAgregar Agregar(ProductoDto producto, int cantidad = 1, string? observacion = null)
     {
         if (!producto.Disponible)
@@ -93,9 +123,14 @@ public sealed class CarritoState(ISesionAlmacen almacen)
             return ResultadoAgregar.NoDisponible;
         }
 
-        if (cantidad is < 1 or > CantidadMaxima)
+        if (cantidad < 1)
         {
             return ResultadoAgregar.CantidadInvalida;
+        }
+
+        if (cantidad > CantidadMaxima)
+        {
+            return ResultadoAgregar.CantidadMaximaSuperada;
         }
 
         var nota = Normalizar(observacion);
@@ -104,32 +139,45 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         {
             _items.Add(new ItemCarrito { Producto = producto, Cantidad = cantidad, Observacion = nota });
         }
+        else if (existente.Cantidad + cantidad > CantidadMaxima)
+        {
+            return ResultadoAgregar.CantidadMaximaSuperada;
+        }
         else
         {
-            existente.Cantidad = Math.Min(CantidadMaxima, existente.Cantidad + cantidad);
+            existente.Cantidad += cantidad;
         }
 
         Notificar();
         return ResultadoAgregar.Agregado;
     }
 
-    public void CambiarCantidad(ItemCarrito item, int cantidad)
+    /// <summary>
+    /// Fija la cantidad de una línea. Menor que 1 quita la línea; mayor que <see cref="CantidadMaxima"/> se rechaza
+    /// y la línea queda como estaba.
+    /// </summary>
+    public ResultadoCambio CambiarCantidad(ItemCarrito item, int cantidad)
     {
         if (!_items.Contains(item))
         {
-            return;
+            return ResultadoCambio.NoEncontrado;
+        }
+
+        if (cantidad > CantidadMaxima)
+        {
+            return ResultadoCambio.CantidadMaximaSuperada;
         }
 
         if (cantidad < 1)
         {
             _items.Remove(item);
-        }
-        else
-        {
-            item.Cantidad = Math.Min(CantidadMaxima, cantidad);
+            Notificar();
+            return ResultadoCambio.Quitado;
         }
 
+        item.Cantidad = cantidad;
         Notificar();
+        return ResultadoCambio.Cambiado;
     }
 
     public void Quitar(ItemCarrito item)

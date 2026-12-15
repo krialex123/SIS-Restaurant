@@ -1,5 +1,6 @@
 @inherits ComponenteSuscrito
 @inject NavigationManager Nav
+@inject ToastState Toast
 
 <section class="panel-carrito" aria-label="Tu pedido">
     @if (MostrarTitulo)
@@ -34,6 +35,10 @@
                         @if (!item.Producto.Disponible)
                         {
                             <div class="aviso-item">Ya no está disponible: quítalo para confirmar.</div>
+                        }
+                        @if (item.Cantidad >= CarritoState.CantidadMaxima)
+                        {
+                            <div class="aviso-item" role="status">@CarritoState.MensajeCantidadMaxima</div>
                         }
                         <div class="ctrl">
                             <button type="button" class="btn redondo sec" aria-label="Disminuir cantidad de @item.Producto.Nombre" @onclick="() => Cambiar(item, item.Cantidad - 1)">−</button>
@@ -73,7 +78,10 @@
             return;
         }
 
-        Carrito.CambiarCantidad(item, cantidad);
+        if (Carrito.CambiarCantidad(item, cantidad) == ResultadoCambio.CantidadMaximaSuperada)
+        {
+            Toast.Mostrar($"⚠️ {CarritoState.MensajeCantidadMaxima}", esError: true);
+        }
     }
 
     private async Task Quitar(ItemCarrito item)
