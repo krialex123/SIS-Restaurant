@@ -37,6 +37,17 @@ Abrir en el navegador: <http://localhost:5080/mesa/demo-m05>
 En pantallas ≥ 1024 px el carrito aparece como panel lateral; en celular, como barra inferior.
 El carrito y la mesa se conservan al recargar (`sessionStorage`).
 
+## Reglas del carrito
+
+- **Máximo 20 unidades por línea** (producto + observación). Una misma línea no puede superar `CarritoState.CantidadMaxima`.
+- Si una acción dejaría una línea por encima de 20, **se rechaza completa**: el carrito no cambia (no se recorta a 20) y se muestra el aviso **«Máximo 20 unidades por producto»**, no el mensaje de éxito.
+  - **Carta (botón +):** aviso rojo emergente; el carrito queda igual.
+  - **Detalle del producto:** aviso dentro de la página (junto a la cantidad) y aviso emergente; la persona se queda en el detalle para bajar la cantidad.
+  - **Carrito:** el botón **+** se deshabilita al llegar a 20 y la línea muestra «Máximo 20 unidades por producto».
+- Resultados en código: `ResultadoAgregar.CantidadMaximaSuperada` (al agregar) y `ResultadoCambio.CantidadMaximaSuperada` (al cambiar la cantidad de una línea). Cantidad menor que 1 al agregar → `CantidadInvalida`; al cambiar la cantidad, menor que 1 quita la línea.
+- Datos de `sessionStorage` alterados a mano con cantidades fuera de rango se normalizan al cargar (1 a 20); no es una acción de la persona usuaria.
+- El texto del aviso está en `CarritoState.MensajeCantidadMaxima` para que todas las pantallas digan lo mismo.
+
 ## Configuración (`wwwroot/appsettings.json`)
 
 | Clave | Valor | Efecto |
@@ -53,6 +64,14 @@ Los colores están en variables CSS (`wwwroot/css/tokens.css`). Para probar el r
 1. Ejecuta con `--urls http://0.0.0.0:5080`.
 2. Permite el puerto 5080 en el firewall de Windows (red privada).
 3. En el celular abre `http://IP-DE-TU-PC:5080/mesa/demo-m05`.
+
+## Pruebas
+
+```bash
+dotnet test tests/SisRestaurant.Web.Tests/SisRestaurant.Web.Tests.csproj -c Release
+```
+
+47 pruebas xUnit sobre carrito, catálogo, mesa y moneda; incluyen los casos de cantidad máxima (rechazo sin cambiar la cantidad al agregar y al cambiar cantidad, 20 exactos permitidos, normalización al restaurar).
 
 ## Estructura
 ```

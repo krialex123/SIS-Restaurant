@@ -1,6 +1,6 @@
 # AVANCE — Fase 1, Aplicación web (Integrante 3)
 
-**Rama local:** `feature/fase-01-web` (sin subir a GitHub) · **Fecha:** 15/12/2026 (hora de Lima)
+**Rama:** `feature/fase-01-web` (publicada en el fork `enriquezg05-lgtm/SIS-Restaurant`, PR #30 hacia `krialex123/SIS-Restaurant`) · **Fecha:** 15/12/2026 (hora de Lima)
 **Alcance:** días 3 a 5 del plan — prototipo web **simulado**, sin tocar el backend ni el POS.
 
 ## 1. Qué se hizo
@@ -28,7 +28,7 @@
 | `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
 | Pruebas `PosCafeteria.Tests` (existentes) | 109 correctas, 0 fallidas |
 | Pruebas `SisRestaurant.Api.Tests` (existentes) | 14 correctas, 0 fallidas |
-| Pruebas `SisRestaurant.Web.Tests` (nuevas) | 40 correctas, 0 fallidas |
+| Pruebas `SisRestaurant.Web.Tests` (nuevas) | 40 correctas, 0 fallidas (47 tras la revisión del PR #30, ver sección 6) |
 | `dotnet publish` de la web + recorrido completo contra el resultado publicado | Sin errores de consola |
 | Recorrido automático (Chrome headless, 390×844 y 1280×800, tema normal y POS) | 0 problemas: sin scroll horizontal, filtro, agotado, persistencia al recargar, marcas DEMO |
 | Contraste de pares de color (WCAG) | Todos ≥ 4,5:1 (mínimo 4,83:1 en tema POS) |
@@ -52,7 +52,7 @@ Capturas: `fase-01-web/capturas-prototipo/` (carta, producto, carrito, confirmac
 - Conectar `CatalogoServiceApi` cuando la API tenga CORS o sirva la web.
 - Validación de mesa y creación de pedidos reales (`POST /api/v1/public/mesa/validar`, `POST /api/v1/public/pedidos`) cuando el contrato esté definido.
 - Imágenes reales de producto.
-- Subir la rama y abrir PR **solo con autorización** (no se hizo nada en GitHub).
+- Segunda revisión del PR #30 (ver sección 6).
 
 ## 5. Preguntas para Alexander
 1. ¿Autorizas los issues #16 y #17 para esta parte, y puedo tomarlos?
@@ -64,3 +64,15 @@ Capturas: `fase-01-web/capturas-prototipo/` (carta, producto, carrito, confirmac
 7. Contrato de pedido y medios de pago (¿"caja"/"online" o catálogo propio?).
 8. ¿Alineamos la paleta con el rojo del POS (ya intercambiable con `?tema=pos`)?
 9. ¿`imagenUrl` será una URL absoluta o relativa a la API? ¿Las categorías traerán orden?
+
+## 6. Cambios por la revisión del PR #30
+
+Comentario del Git Master: completar la descripción del PR, actualizar la documentación, corregir el carrito al superar la cantidad máxima, agregar prueba unitaria y adjuntar evidencia de compilación y pruebas.
+
+- **Error encontrado:** `CarritoState.Agregar` (misma línea ya en el carrito) y `CambiarCantidad` recortaban en silencio a 20 con `Math.Min`. Agregar 10 a una línea con 15 dejaba 20 y se mostraba «agregado», aunque se sumaban 5 y no 10.
+- **Corrección:** superar 20 por línea se **rechaza sin cambiar el carrito** y se informa. `Agregar` devuelve `ResultadoAgregar.CantidadMaximaSuperada` (también para una línea nueva con más de 20); `CambiarCantidad` ahora devuelve `ResultadoCambio` (`Cambiado`, `Quitado`, `CantidadMaximaSuperada`, `NoEncontrado`). Menor que 1 al agregar sigue siendo `CantidadInvalida`.
+- **Interfaz:** carta, detalle y carrito muestran «Máximo 20 unidades por producto» en un aviso rojo (no el de éxito). En el detalle la persona se queda en la página; en el carrito el botón + sigue deshabilitado en 20 y la línea muestra el mensaje.
+- **Pruebas (47 en total, 7 más):** rechazo en línea existente (15 + 10 queda en 15 y no cambia el subtotal), rechazo con 20 + 1, rechazo sin notificar cambios, `CambiarCantidad` por encima del máximo y con 20 exactos, línea nueva con 21, normalización al restaurar una cantidad alterada (99 → 20) y texto del mensaje. Se reemplazó la prueba que daba por bueno el recorte.
+- **Documentación:** `src/web/README.md` (reglas del carrito, mensajes, pruebas) y este archivo.
+- **Evidencia:** `fase-01-web/evidencia-revision/` (salida completa de compilación y pruebas en texto y en imágenes; capturas del mensaje en 390×844 y 1280×800).
+- **Sin cambios:** Dockerfile/CI y la conexión con la API se coordinan con el responsable del backend.
