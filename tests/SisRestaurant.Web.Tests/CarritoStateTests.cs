@@ -43,8 +43,7 @@ public class CarritoStateTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    [InlineData(21)]
-    public void Agregar_CantidadFueraDeRango_SeRechaza(int cantidad)
+    public void Agregar_CantidadMenorQueUno_SeRechaza(int cantidad)
     {
         var carrito = Nuevo();
 
@@ -53,15 +52,94 @@ public class CarritoStateTests
     }
 
     [Fact]
-    public void Agregar_MismoProductoYObservacion_SumaCantidadHastaElMaximo()
+    public void Agregar_CantidadMayorAlMaximoEnLineaNueva_SeRechazaYNoCambiaElCarrito()
+    {
+        var carrito = Nuevo();
+
+        Assert.Equal(ResultadoAgregar.CantidadMaximaSuperada, carrito.Agregar(Soporte.Producto(), CarritoState.CantidadMaxima + 1));
+        Assert.True(carrito.Vacio);
+    }
+
+    [Fact]
+    public void Agregar_MismoProductoYObservacion_SumaCantidad()
     {
         var carrito = Nuevo();
         var producto = Soporte.Producto();
-        carrito.Agregar(producto, 15);
-        carrito.Agregar(producto, 10);
+        Assert.Equal(ResultadoAgregar.Agregado, carrito.Agregar(producto, 15));
+        Assert.Equal(ResultadoAgregar.Agregado, carrito.Agregar(producto, 5));
 
         var item = Assert.Single(carrito.Items);
         Assert.Equal(CarritoState.CantidadMaxima, item.Cantidad);
+    }
+
+    [Fact]
+    public void Agregar_SuperandoElMaximoEnLineaExistente_SeRechazaSinCambiarLaCantidad()
+    {
+        var carrito = Nuevo();
+        var producto = Soporte.Producto(10m);
+        carrito.Agregar(producto, 15);
+
+        var resultado = carrito.Agregar(producto, 10);
+
+        Assert.Equal(ResultadoAgregar.CantidadMaximaSuperada, resultado);
+        var item = Assert.Single(carrito.Items);
+        Assert.Equal(15, item.Cantidad);
+        Assert.Equal(150m, carrito.Subtotal);
+    }
+
+    [Fact]
+    public void Agregar_UnaUnidadMasCuandoYaEstaEnElMaximo_SeRechaza()
+    {
+        var carrito = Nuevo();
+        var producto = Soporte.Producto();
+        carrito.Agregar(producto, CarritoState.CantidadMaxima);
+
+        Assert.Equal(ResultadoAgregar.CantidadMaximaSuperada, carrito.Agregar(producto));
+        Assert.Equal(CarritoState.CantidadMaxima, Assert.Single(carrito.Items).Cantidad);
+    }
+
+    [Fact]
+    public void Agregar_RechazoPorMaximo_NoNotificaCambios()
+    {
+        var carrito = Nuevo();
+        var producto = Soporte.Producto();
+        carrito.Agregar(producto, CarritoState.CantidadMaxima);
+        var notificaciones = 0;
+        carrito.OnChange += () => notificaciones++;
+
+        carrito.Agregar(producto);
+
+        Assert.Equal(0, notificaciones);
+    }
+
+    [Fact]
+    public void CambiarCantidad_SuperandoElMaximo_SeRechazaYLaLineaQuedaIgual()
+    {
+        var carrito = Nuevo();
+        carrito.Agregar(Soporte.Producto(), 5);
+        var item = carrito.Items[0];
+
+        var resultado = carrito.CambiarCantidad(item, CarritoState.CantidadMaxima + 1);
+
+        Assert.Equal(ResultadoCambio.CantidadMaximaSuperada, resultado);
+        Assert.Equal(5, item.Cantidad);
+    }
+
+    [Fact]
+    public void CambiarCantidad_ExactamenteElMaximo_SeAcepta()
+    {
+        var carrito = Nuevo();
+        carrito.Agregar(Soporte.Producto(), 5);
+        var item = carrito.Items[0];
+
+        Assert.Equal(ResultadoCambio.Cambiado, carrito.CambiarCantidad(item, CarritoState.CantidadMaxima));
+        Assert.Equal(CarritoState.CantidadMaxima, item.Cantidad);
+    }
+
+    [Fact]
+    public void MensajeCantidadMaxima_IndicaElLimite()
+    {
+        Assert.Equal("Máximo 20 unidades por producto", CarritoState.MensajeCantidadMaxima);
     }
 
     [Fact]
@@ -232,6 +310,23 @@ public class CarritoStateTests
         recargado.CerrarConfirmacion();
         await recargado.GuardarAsync();
         Assert.Null(await almacen.LeerAsync(CarritoState.ClavePedido));
+    }
+
+    [Fact]
+    public async Task Persistencia_CantidadAlteradaFueraDeRango_SeNormalizaAlMaximo()
+    {
+        var almacen = new SesionAlmacenMemoria();
+        var original = new CarritoState(almacen);
+        original.Agregar(Soporte.Producto(), CarritoState.CantidadMaxima);
+        await original.GuardarAsync();
+        var json = (await almacen.LeerAsync(CarritoState.ClaveCarrito))!;
+        Assert.Contains("\"Cantidad\":20", json);
+        await almacen.GuardarAsync(CarritoState.ClaveCarrito, json.Replace("\"Cantidad\":20", "\"Cantidad\":99"));
+
+        var recargado = new CarritoState(almacen);
+        await recargado.InicializarAsync();
+
+        Assert.Equal(CarritoState.CantidadMaxima, Assert.Single(recargado.Items).Cantidad);
     }
 
     [Fact]
