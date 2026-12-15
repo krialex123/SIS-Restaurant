@@ -1,0 +1,105 @@
+@page "/confirmacion"
+@implements IDisposable
+@inject CarritoState Carrito
+@inject MesaState Mesa
+@inject NavigationManager Nav
+
+<PageTitle>Pedido DEMO · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+else if (Carrito.UltimoPedido is { } pedido)
+{
+    <div class="pagina-simple confirmacion">
+        @if (_confeti)
+        {
+            <div class="confetti" aria-hidden="true">
+                @foreach (var pieza in _piezas)
+                {
+                    <i style="@pieza"></i>
+                }
+            </div>
+        }
+
+        <svg class="check" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" /><path d="M32 57 L49 73 L79 40" /></svg>
+        <h1>¡Pedido DEMO enviado! 🎉</h1>
+        <p class="ds">Código ficticio de seguimiento</p>
+        <div class="cod">@pedido.Codigo</div>
+
+        <div class="resumen">
+            @foreach (var linea in pedido.Lineas)
+            {
+                <div class="resumen-fila">
+                    <span>@linea.Cantidad × @linea.Nombre@if (linea.Observacion is not null){<small> · 📝 @linea.Observacion</small>}</span>
+                    <b>@Moneda.Formato(linea.Subtotal)</b>
+                </div>
+            }
+            <div class="tot"><span>Subtotal</span><span class="num">@Moneda.Formato(pedido.Subtotal)</span></div>
+            <div class="resumen-fila"><span>Mesa</span><b>@(pedido.MesaNumero?.ToString("D2") ?? "—") <span class="demo">DEMO</span></b></div>
+            <div class="resumen-fila"><span>Medio de pago</span><b>@MediosPago.Etiqueta(pedido.MedioPago)</b></div>
+        </div>
+
+        <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: no se registró ningún pedido, venta ni pago.</div>
+
+        <button type="button" class="btn" @onclick="Volver">Volver a la carta</button>
+    </div>
+}
+
+@code {
+    private bool _confeti = true;
+    private readonly List<string> _piezas = [];
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        if (Mesa.Contexto is null)
+        {
+            return;
+        }
+
+        if (Carrito.UltimoPedido is null)
+        {
+            Nav.NavigateTo(Carrito.Vacio ? "carta" : "carrito", replace: true);
+            return;
+        }
+
+        var colores = new[] { "#C2410C", "#FACC15", "#0F766E", "#B91C1C", "#6D28D9", "#FB923C", "#34D399" };
+        var azar = new Random(42);
+        for (var i = 0; i < 70; i++)
+        {
+            var radio = i % 3 == 0 ? "border-radius:50%;" : string.Empty;
+            _piezas.Add(FormattableString.Invariant(
+                $"left:{azar.Next(0, 100)}%;background:{colores[i % colores.Length]};--x:{azar.Next(-80, 80)}px;--r:{azar.Next(180, 1080)}deg;--d:{1.6 + (azar.NextDouble() * 1.4):F2}s;--del:{azar.NextDouble() * 0.5:F2}s;{radio}"));
+        }
+
+        _cts = new CancellationTokenSource();
+        _ = OcultarConfetiAsync(_cts.Token);
+    }
+
+    private async Task OcultarConfetiAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(4000, ct);
+            _confeti = false;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void Volver()
+    {
+        Carrito.CerrarConfirmacion();
+        Nav.NavigateTo("carta");
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

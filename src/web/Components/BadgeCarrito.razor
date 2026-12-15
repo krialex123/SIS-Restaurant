@@ -1,0 +1,30 @@
+@inherits ComponenteSuscrito
+
+<span class="badge @(_bump ? "bump" : "")" @key="_version" aria-label="@Carrito.Unidades unidades en el carrito">@Carrito.Unidades</span>
+
+@code {
+    private int _ultimo;
+    private int _version;
+    private bool _bump;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _ultimo = Carrito.Unidades;
+    }
+
+    protected override void OnCambio()
+    {
+        if (Carrito.Unidades > _ultimo)
+        {
+            _bump = true;
+            _version++;
+        }
+        else
+        {
+            _bump = false;
+        }
+
+        _ultimo = Carrito.Unidades;
+    }
+}

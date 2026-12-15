@@ -1,0 +1,81 @@
+@implements IDisposable
+@inject IJSRuntime Js
+
+<span class="@Clase">@Moneda.Formato(_mostrado)</span>
+
+@code {
+    private decimal _mostrado;
+    private bool _iniciado;
+    private bool _reducirMovimiento;
+    private CancellationTokenSource? _cts;
+
+    [Parameter]
+    public decimal Valor { get; set; }
+
+    [Parameter]
+    public string? Clase { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_iniciado)
+        {
+            _iniciado = true;
+            _mostrado = Valor;
+            try
+            {
+                _reducirMovimiento = await Js.InvokeAsync<bool>("sisWeb.reducirMovimiento");
+            }
+            catch (JSException)
+            {
+                _reducirMovimiento = true;
+            }
+
+            return;
+        }
+
+        if (Valor == _mostrado)
+        {
+            return;
+        }
+
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        if (_reducirMovimiento)
+        {
+            _mostrado = Valor;
+            return;
+        }
+
+        _ = AnimarAsync(_mostrado, Valor, _cts.Token);
+    }
+
+    private async Task AnimarAsync(decimal desde, decimal hasta, CancellationToken ct)
+    {
+        const int pasos = 10;
+        try
+        {
+            for (var i = 1; i < pasos; i++)
+            {
+                var t = i / (decimal)pasos;
+                var suave = 1 - (1 - t) * (1 - t) * (1 - t);
+                _mostrado = desde + ((hasta - desde) * suave);
+                StateHasChanged();
+                await Task.Delay(35, ct);
+            }
+
+            _mostrado = hasta;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException)
+        {
+            // Llegó otro valor: la animación nueva continúa desde el valor actual.
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

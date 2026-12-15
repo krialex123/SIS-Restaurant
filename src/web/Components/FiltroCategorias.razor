@@ -1,0 +1,39 @@
+<nav class="filtro" aria-label="Categorías">
+    <button type="button" class="chip chip-todo @(Seleccionada is null ? "on" : "")" aria-pressed="@(Seleccionada is null ? "true" : "false")" @onclick="() => Elegir(null)">🍴 Todo</button>
+    @foreach (var categoria in Categorias)
+    {
+        <button type="button" @key="categoria.Id" class="chip @ClaseCategoria(categoria) @(Seleccionada == categoria.Id ? "on" : "")"
+                aria-pressed="@(Seleccionada == categoria.Id ? "true" : "false")" @onclick="() => Elegir(categoria.Id)">@Emoji(categoria) @categoria.Nombre</button>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CategoriaDto> Categorias { get; set; } = [];
+
+    [Parameter]
+    public Guid? Seleccionada { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid?> SeleccionadaChanged { get; set; }
+
+    private Task Elegir(Guid? id) => SeleccionadaChanged.InvokeAsync(id);
+
+    private static string ClaseCategoria(CategoriaDto c) => c.Nombre.ToLowerInvariant() switch
+    {
+        var n when n.Contains("entrada") => "chip-entradas",
+        var n when n.Contains("fondo") || n.Contains("plato") => "chip-fondos",
+        var n when n.Contains("bebida") => "chip-bebidas",
+        var n when n.Contains("postre") => "chip-postres",
+        _ => "chip-otra",
+    };
+
+    private static string Emoji(CategoriaDto c) => c.Nombre.ToLowerInvariant() switch
+    {
+        var n when n.Contains("entrada") => "🥗",
+        var n when n.Contains("fondo") || n.Contains("plato") => "🍛",
+        var n when n.Contains("bebida") => "🥤",
+        var n when n.Contains("postre") => "🍮",
+        _ => "🍽️",
+    };
+}
