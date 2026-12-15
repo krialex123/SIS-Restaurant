@@ -1,0 +1,114 @@
+@page "/producto/{Id:guid}"
+@inject ICatalogoService Catalogo
+@inject CarritoState Carrito
+@inject MesaState Mesa
+@inject ToastState Toast
+@inject NavigationManager Nav
+
+<PageTitle>@(_producto?.Nombre ?? "Producto") · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+else
+{
+    <EstructuraConPanel>
+        <div class="detalle">
+            <a class="volver" href="carta">← Volver a la carta</a>
+
+            @if (_cargando)
+            {
+                <div class="cargando" role="status"><span class="spinner" aria-hidden="true"></span> Cargando…</div>
+            }
+            else if (_producto is null)
+            {
+                <section class="mensaje-central">
+                    <div class="vacio-ico" aria-hidden="true">🔎</div>
+                    <h1>Producto no encontrado</h1>
+                    <p>@(_error ?? "Ese producto ya no está en la carta.")</p>
+                    <a class="btn" href="carta">Ver la carta</a>
+                </section>
+            }
+            else
+            {
+                <div class="detalle-tarjeta anim-in">
+                    <div class="hero"><IlustracionProducto Producto="_producto" Grande="true" /></div>
+                    <div class="detalle-cuerpo">
+                        <h1 class="detalle-nombre">@_producto.Nombre@if (!_producto.Disponible){<span class="tag">AGOTADO</span>}</h1>
+                        @if (!string.IsNullOrWhiteSpace(_producto.Descripcion))
+                        {
+                            <p class="ds detalle-desc">@_producto.Descripcion</p>
+                        }
+                        <p class="pr detalle-precio">@Moneda.Formato(_producto.Precio)</p>
+
+                        @if (_producto.Disponible)
+                        {
+                            <div class="lbl">Cantidad</div>
+                            <SelectorCantidad @bind-Valor="_cantidad" />
+
+                            <label class="lbl" for="observacion">Observación para cocina (opcional)</label>
+                            <textarea id="observacion" @bind="_observacion" @bind:event="oninput" maxlength="@CarritoState.ObservacionMaxima" placeholder="Ej.: sin cebolla"></textarea>
+                            <div class="help">@(_observacion?.Length ?? 0)/@CarritoState.ObservacionMaxima caracteres</div>
+
+                            <button type="button" class="btn agregar-detalle" @onclick="Agregar">
+                                <span>Agregar al carrito</span><span>@Moneda.Formato(_producto.Precio * _cantidad)</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="aviso" role="alert">Este plato está agotado por ahora. Elige otro de la carta.</div>
+                            <button type="button" class="btn agregar-detalle" disabled>No disponible</button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </EstructuraConPanel>
+}
+
+@code {
+    private ProductoDto? _producto;
+    private string? _error;
+    private bool _cargando = true;
+    private int _cantidad = 1;
+    private string? _observacion;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Mesa.Contexto is null)
+        {
+            return;
+        }
+
+        _cargando = true;
+        _cantidad = 1;
+        _observacion = null;
+        try
+        {
+            var carta = await Catalogo.ObtenerCartaAsync();
+            Carrito.Sincronizar(carta);
+            _producto = carta.Productos.FirstOrDefault(p => p.Id == Id);
+            _error = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            _producto = null;
+            _error = "No pudimos cargar el producto. Inténtalo de nuevo.";
+        }
+
+        _cargando = false;
+    }
+
+    private void Agregar()
+    {
+        if (_producto is not null && Carrito.Agregar(_producto, _cantidad, _observacion) == ResultadoAgregar.Agregado)
+        {
+            Toast.Mostrar($"✅ {_cantidad} × {_producto.Nombre} agregado");
+            Nav.NavigateTo("carta");
+        }
+    }
+}

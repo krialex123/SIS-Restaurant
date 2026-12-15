@@ -1,0 +1,97 @@
+@page "/carta"
+@inject ICatalogoService Catalogo
+@inject CarritoState Carrito
+@inject MesaState Mesa
+@inject FiltroCartaState Filtro
+
+<PageTitle>Carta · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+else
+{
+    <EstructuraConPanel>
+        <div class="carta">
+            <h1 class="saludo">¡Bienvenido! <small>¿Qué se te antoja hoy?</small></h1>
+
+            @if (_error is not null)
+            {
+                <div class="mensaje-central carta-lista" role="alert">
+                    <div class="vacio-ico" aria-hidden="true">📡</div>
+                    <p>@_error</p>
+                    <button type="button" class="btn" @onclick="CargarAsync">Reintentar</button>
+                </div>
+            }
+            else if (_carta is null)
+            {
+                <div class="carta-lista"><SkeletonLista /></div>
+            }
+            else
+            {
+                <FiltroCategorias Categorias="_carta.Categorias" Seleccionada="Filtro.CategoriaId" SeleccionadaChanged="Elegir" />
+                <div class="carta-lista">
+                    @if (!_carta.RestauranteDisponible)
+                    {
+                        <div class="aviso" role="alert">El restaurante no está recibiendo pedidos en este momento.</div>
+                    }
+
+                    @if (_visibles.Count == 0)
+                    {
+                        <p class="ds">No hay productos en esta categoría.</p>
+                    }
+
+                    <div class="grilla-productos">
+                        @for (var i = 0; i < _visibles.Count; i++)
+                        {
+                            <TarjetaProducto @key="@_visibles[i].Id" Producto="_visibles[i]" Indice="i" />
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </EstructuraConPanel>
+}
+
+@code {
+    private CartaDto? _carta;
+    private string? _error;
+    private IReadOnlyList<ProductoDto> _visibles = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Mesa.Contexto is not null)
+        {
+            await CargarAsync();
+        }
+    }
+
+    private async Task CargarAsync()
+    {
+        _error = null;
+        try
+        {
+            _carta = await Catalogo.ObtenerCartaAsync();
+            Carrito.Sincronizar(_carta);
+            Filtrar();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            _error = "No pudimos cargar la carta. Revisa tu conexión e inténtalo de nuevo.";
+        }
+    }
+
+    private void Elegir(Guid? categoriaId)
+    {
+        Filtro.CategoriaId = categoriaId;
+        Filtrar();
+    }
+
+    private void Filtrar()
+    {
+        _visibles = _carta is null
+            ? []
+            : _carta.Productos.Where(p => Filtro.CategoriaId is null || p.CategoriaId == Filtro.CategoriaId).ToList();
+    }
+}

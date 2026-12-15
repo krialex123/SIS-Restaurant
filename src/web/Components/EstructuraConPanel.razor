@@ -1,0 +1,20 @@
+@inherits ComponenteSuscrito
+
+<div class="con-panel">
+    <div class="con-panel-main">@ChildContent</div>
+    <aside class="con-panel-lateral" aria-label="Carrito de la mesa">
+        <PanelCarrito />
+    </aside>
+</div>
+
+<div class="barra-carrito">
+    <a class="btn barra-btn" href="carrito">
+        <span class="barra-izq"><BadgeCarrito /> @(Carrito.Vacio ? "Carrito vacío" : "Ver carrito")</span>
+        <NumeroAnimado Valor="Carrito.Subtotal" />
+    </a>
+</div>
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

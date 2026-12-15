@@ -1,0 +1,37 @@
+@inject CarritoState Carrito
+@inject ToastState Toast
+
+<article class="tarjeta anim-in @(Producto.Disponible ? "" : "agotado")" style="--i:@Indice">
+    <a class="tarjeta-enlace" href="producto/@Producto.Id" aria-label="Ver detalle de @Producto.Nombre">
+        <IlustracionProducto Producto="Producto" />
+        <div class="tarjeta-info">
+            <h3 class="nm">@Producto.Nombre@if (!Producto.Disponible){<span class="tag">AGOTADO</span>}</h3>
+            @if (!string.IsNullOrWhiteSpace(Producto.Descripcion))
+            {
+                <p class="ds">@Producto.Descripcion</p>
+            }
+            <p class="pr">@Moneda.Formato(Producto.Precio)</p>
+        </div>
+    </a>
+    <button type="button" class="btn agregar" disabled="@(!Producto.Disponible)"
+            aria-label="@(Producto.Disponible ? "Agregar " + Producto.Nombre + " al carrito" : Producto.Nombre + " no está disponible")"
+            @onclick="Agregar">
+        <span class="agregar-mas" aria-hidden="true">+</span><span class="agregar-texto">@(Producto.Disponible ? "Agregar" : "Agotado")</span>
+    </button>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProductoDto Producto { get; set; } = default!;
+
+    [Parameter]
+    public int Indice { get; set; }
+
+    private void Agregar()
+    {
+        if (Carrito.Agregar(Producto) == ResultadoAgregar.Agregado)
+        {
+            Toast.Mostrar($"✅ {Producto.Nombre} agregado");
+        }
+    }
+}

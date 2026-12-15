@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "moneda": "PEN",
+  "restauranteDisponible": true,
+  "categorias": [
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "nombre": "Entradas"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Fondos"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000003",
+      "nombre": "Bebidas"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000004",
+      "nombre": "Postres"
+    }
+  ],
+  "productos": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "categoriaId": "c0000000-0000-4000-8000-000000000001",
+      "nombre": "Papa a la huancaína",
+      "descripcion": "Papa amarilla con crema de ají",
+      "imagenUrl": null,
+      "precio": 14,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "categoriaId": "c0000000-0000-4000-8000-000000000001",
+      "nombre": "Causa limeña",
+      "descripcion": "Papa amarilla prensada, relleno de pollo y palta",
+      "imagenUrl": null,
+      "precio": 16.5,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "categoriaId": "c0000000-0000-4000-8000-000000000001",
+      "nombre": "Tequeños",
+      "descripcion": "Con salsa de guacamole",
+      "imagenUrl": null,
+      "precio": 12,
+      "disponible": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000004",
+      "categoriaId": "c0000000-0000-4000-8000-000000000001",
+      "nombre": "Anticuchos",
+      "descripcion": "Dos palitos con papa y choclo",
+      "imagenUrl": null,
+      "precio": 18,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000005",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Ceviche clásico",
+      "descripcion": "Pescado del día, camote y choclo",
+      "imagenUrl": null,
+      "precio": 28,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000006",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Lomo saltado",
+      "descripcion": "Con papas fritas y arroz",
+      "imagenUrl": null,
+      "precio": 32,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000007",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Ají de gallina",
+      "descripcion": "Con arroz y huevo",
+      "imagenUrl": null,
+      "precio": 24,
+      "disponible": false
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000008",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Arroz con pollo",
+      "descripcion": "Con ensalada criolla",
+      "imagenUrl": null,
+      "precio": 18,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000009",
+      "categoriaId": "c0000000-0000-4000-8000-000000000003",
+      "nombre": "Chicha morada",
+      "descripcion": "Jarra de 1 litro",
+      "imagenUrl": null,
+      "precio": 11.5,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000010",
+      "categoriaId": "c0000000-0000-4000-8000-000000000003",
+      "nombre": "Limonada frozen",
+      "descripcion": "Vaso de 16 oz",
+      "imagenUrl": null,
+      "precio": 9,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000011",
+      "categoriaId": "c0000000-0000-4000-8000-000000000004",
+      "nombre": "Suspiro limeño",
+      "descripcion": "Manjar blanco y merengue",
+      "imagenUrl": null,
+      "precio": 10,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000012",
+      "categoriaId": "c0000000-0000-4000-8000-000000000004",
+      "nombre": "Picarones",
+      "descripcion": "Con miel de chancaca",
+      "imagenUrl": null,
+      "precio": 12,
+      "disponible": true
+    }
+  ]
+}

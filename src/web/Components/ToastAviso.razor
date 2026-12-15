@@ -1,0 +1,22 @@
+@implements IDisposable
+@inject ToastState Toast
+
+<div class="toast @(Toast.Mensaje is null ? "" : "show")" role="status" aria-live="polite">@_texto</div>
+
+@code {
+    private string? _texto;
+
+    protected override void OnInitialized() => Toast.OnChange += Cambio;
+
+    private void Cambio()
+    {
+        if (Toast.Mensaje is not null)
+        {
+            _texto = Toast.Mensaje;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Toast.OnChange -= Cambio;
+}

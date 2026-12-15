@@ -7,6 +7,9 @@
   <Folder Name="/src/api/">
     <Project Path="src/api/SisRestaurant.Api.csproj" />
   </Folder>
+  <Folder Name="/src/web/">
+    <Project Path="src/web/SisRestaurant.Web.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PosCafeteria.Tests/PosCafeteria.Tests.csproj" />
     <Project Path="tests/SisRestaurant.Api.Tests/SisRestaurant.Api.Tests.csproj" />

@@ -1,0 +1,15 @@
+<div class="skeletons" aria-hidden="true">
+    @for (var i = 0; i < Cantidad; i++)
+    {
+        <div class="sk">
+            <i class="sk-img"></i>
+            <div class="sk-txt"><i class="sk-l1"></i><i class="sk-l2"></i><i class="sk-l3"></i></div>
+        </div>
+    }
+</div>
+<span class="solo-lectores" role="status">Cargando la carta…</span>
+
+@code {
+    [Parameter]
+    public int Cantidad { get; set; } = 6;
+}

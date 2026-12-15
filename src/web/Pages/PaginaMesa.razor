@@ -1,0 +1,47 @@
+@page "/mesa/{Token}"
+@inject IMesaService Mesas
+@inject MesaState Mesa
+@inject CarritoState Carrito
+@inject NavigationManager Nav
+
+<PageTitle>Mesa · SIS-Restaurant</PageTitle>
+
+@if (_invalida)
+{
+    <section class="mensaje-central">
+        <div class="vacio-ico" aria-hidden="true">🪑</div>
+        <h1>Mesa no válida</h1>
+        <p>No reconocemos este código QR. Escanéalo de nuevo o pide ayuda al mozo.</p>
+        <SinMesa MostrarTitulo="false" />
+    </section>
+}
+else
+{
+    <div class="cargando" role="status"><h1 class="solo-lectores">Abriendo tu mesa</h1><span class="spinner" aria-hidden="true"></span> Abriendo tu mesa…</div>
+}
+
+@code {
+    private bool _invalida;
+
+    [Parameter]
+    public string Token { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _invalida = false;
+        var contexto = await Mesas.ValidarAsync(Token);
+        if (contexto is null || !contexto.SesionActiva)
+        {
+            _invalida = true;
+            return;
+        }
+
+        if (Mesa.Contexto is { } actual && actual.Token != contexto.Token && !Carrito.Vacio)
+        {
+            Carrito.Vaciar();
+        }
+
+        await Mesa.EstablecerAsync(contexto);
+        Nav.NavigateTo("carta", replace: true);
+    }
+}
