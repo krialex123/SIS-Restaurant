@@ -1,0 +1,20 @@
+@page "/"
+@inject MesaState Mesa
+@inject NavigationManager Nav
+
+<PageTitle>SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        if (Mesa.Contexto is not null)
+        {
+            Nav.NavigateTo("carta", replace: true);
+        }
+    }
+}

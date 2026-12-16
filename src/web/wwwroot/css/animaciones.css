@@ -1,0 +1,46 @@
+/* animaciones.css — copiadas de bocetos-v2.html. Se activan agregando/quitando clases desde los componentes Blazor. */
+.anim-in{animation:subir .5s var(--ease) both;animation-delay:calc(var(--i,0)*70ms)} /* style="--i:@indice" para escalonar */
+@keyframes subir{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+.bump{animation:bump .45s var(--ease)}  /* badge del carrito al agregar */
+@keyframes bump{0%{transform:scale(1)}30%{transform:scale(1.45) rotate(-8deg)}60%{transform:scale(.9)}100%{transform:scale(1)}}
+.shake{animation:shake .4s}             /* tocar plato agotado */
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.pop{animation:pop .3s var(--ease)}     /* cambio de cantidad */
+@keyframes pop{50%{transform:scale(1.35);color:var(--primario)}}
+.item.nuevo{animation:entrar .45s var(--ease)}
+@keyframes entrar{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+.item.salir{animation:salir .3s ease-in forwards}
+@keyframes salir{to{opacity:0;transform:translateX(-60px);height:0;margin:0;padding-top:0;padding-bottom:0}}
+.skeleton{border-radius:10px;background:linear-gradient(90deg,#F5E6D8 0%,#FFF7ED 50%,#F5E6D8 100%);background-size:200% 100%;animation:shimmer 1.1s linear infinite}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.btn{position:relative;overflow:hidden;transition:transform .12s var(--ease),filter .2s}
+.btn:active{transform:scale(.94)}
+.ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.55);transform:scale(0);animation:ripple .55s ease-out forwards;pointer-events:none}
+@keyframes ripple{to{transform:scale(3.2);opacity:0}}
+.check circle{fill:none;stroke:var(--exito);stroke-width:6;stroke-dasharray:320;stroke-dashoffset:320;animation:trazo .7s var(--ease) forwards}
+.check path{fill:none;stroke:var(--exito);stroke-width:8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:80;stroke-dashoffset:80;animation:trazo .45s .6s var(--ease) forwards}
+@keyframes trazo{to{stroke-dashoffset:0}}
+.confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:40}
+.confetti i{position:absolute;top:-14px;width:9px;height:14px;border-radius:2px;animation:caer var(--d,2.2s) var(--del,0s) cubic-bezier(.3,.6,.5,1) forwards}
+@keyframes caer{to{transform:translate(var(--x,0),110vh) rotate(var(--r,540deg));opacity:.9}}
+.toast{opacity:0;transform:translate(-50%,20px);transition:all .3s var(--ease)} .toast.show{opacity:1;transform:translate(-50%,0)}
+@media (hover:hover){
+  .tarjeta:not(.agotado):hover{transform:translateY(-4px);box-shadow:var(--sombra-hover)}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important}
+  .confetti{display:none}
+}
+
+/* Arranque (antes de que cargue Blazor) y entrada del detalle */
+.arranque{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:var(--fuente);color:var(--texto-2)}
+.arranque-ico{font-size:56px;animation:flotar 2.4s ease-in-out infinite}
+.arranque-barra{width:160px;height:6px;border-radius:99px;background:var(--borde);overflow:hidden}
+.arranque-barra i{display:block;height:100%;width:40%;border-radius:99px;background:var(--primario);animation:barra 1.1s ease-in-out infinite}
+@keyframes flotar{50%{transform:translateY(-8px) rotate(3deg)}}
+@keyframes barra{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--borde);border-top-color:var(--primario);border-radius:50%;animation:girar .8s linear infinite;vertical-align:-3px}
+@keyframes girar{to{transform:rotate(360deg)}}
+.vacio-ico{animation:flotar 3s ease-in-out infinite}
+.ilu-emoji{display:inline-block}
+@media (hover:hover){.tarjeta:not(.agotado):hover .ilu-emoji{transform:scale(1.12) rotate(-4deg)}.ilu-emoji{transition:transform .3s var(--ease)}}

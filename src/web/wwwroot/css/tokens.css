@@ -1,0 +1,50 @@
+/* tokens.css — Paleta v2 (PROPUESTA, pendiente de alinear con el POS WPF / Integrante 2).
+   Todos los textos sobre estos fondos cumplen WCAG AA (>= 4.5:1). Ver paleta.md.
+   Tema alternativo con el rojo del POS: abrir la app con ?tema=pos (y ?tema=comida para volver). */
+:root {
+  --primario: #C2410C;       /* naranja ají (texto blanco 5.2:1) */
+  --primario-osc: #9A3412;   /* precios y títulos sobre blanco */
+  --primario-2: #B91C1C;     /* final del degradado de la cabecera */
+  --acento: #0F766E;         /* verde culantro: categoría activa, Confirmar */
+  --acento-claro: #CCFBF1;
+  --amarillo: #FACC15;       /* contador del carrito (texto oscuro) */
+  --fondo: #FFF8F0;
+  --superficie: #FFFFFF;
+  --texto: #1F2937;
+  --texto-2: #57534E;
+  --borde: #F1E4D6;
+  --exito: #15803D;
+  --agotado: #57534E;
+  --demo: #6D28D9;           /* etiquetas DEMO */
+  --foco: #1D4ED8;
+  --chip-entradas: #FDE68A;
+  --chip-fondos: #FECACA;
+  --chip-bebidas: #A7F3D0;
+  --chip-postres: #FBCFE8;
+  --chip-otra: #E7E5E4;
+  --banner-fondo: #FFEDD5;
+  --banner-texto: #7C2D12;
+  --grad-header: linear-gradient(120deg, var(--primario) 0%, var(--primario-2) 100%);
+  --grad-fondo: radial-gradient(circle at 10% 0%, #FFEDD5 0, transparent 45%), radial-gradient(circle at 100% 30%, #CCFBF1 0, transparent 40%), var(--fondo);
+  --sombra: 0 6px 18px rgba(154, 52, 18, .12), 0 1px 3px rgba(0, 0, 0, .06);
+  --sombra-hover: 0 14px 28px rgba(154, 52, 18, .22), 0 2px 6px rgba(0, 0, 0, .08);
+  --radio: 16px;
+  --tap: 48px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --fuente: "Segoe UI", Roboto, system-ui, Arial, sans-serif;
+}
+
+/* Tema "POS": rojo del POS WPF (#B91C1C / #DC2626, fondos #FEF2F2, verde de éxito). Cambia solo variables. */
+:root[data-tema="pos"] {
+  --primario: #B91C1C;       /* texto blanco 6.5:1 */
+  --primario-osc: #991B1B;
+  --primario-2: #DC2626;     /* texto blanco 4.8:1 */
+  --acento: #047857;         /* verde del POS oscurecido para cumplir AA */
+  --fondo: #FEF2F2;
+  --borde: #FECACA;
+  --banner-fondo: #FEE2E2;
+  --banner-texto: #7F1D1D;
+  --grad-fondo: radial-gradient(circle at 10% 0%, #FEE2E2 0, transparent 45%), var(--fondo);
+  --sombra: 0 6px 18px rgba(153, 27, 27, .12), 0 1px 3px rgba(0, 0, 0, .06);
+  --sombra-hover: 0 14px 28px rgba(153, 27, 27, .22), 0 2px 6px rgba(0, 0, 0, .08);
+}
