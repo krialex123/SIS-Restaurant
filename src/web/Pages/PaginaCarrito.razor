@@ -1,6 +1,5 @@
 @page "/carrito"
-@inject ICatalogoService Catalogo
-@inject CarritoState Carrito
+@inject RevalidacionCartaState Revalidacion
 @inject MesaState Mesa
 
 <PageTitle>Carrito · SIS-Restaurant</PageTitle>
@@ -26,13 +25,7 @@ else
             return;
         }
 
-        try
-        {
-            Carrito.Sincronizar(await Catalogo.ObtenerCartaAsync());
-        }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
-        {
-            // Sin carta no se puede revalidar: se muestra el carrito tal como está.
-        }
+        // Si no se puede revalidar, el carrito se conserva y la confirmación queda bloqueada con «Reintentar».
+        await Revalidacion.RevalidarAsync(Mesa.Contexto.SucursalId);
     }
 }

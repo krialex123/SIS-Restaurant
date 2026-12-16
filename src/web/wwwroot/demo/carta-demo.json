@@ -128,6 +128,25 @@
       "imagenUrl": null,
       "precio": 12,
       "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000013",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Arroz chaufa",
+      "descripcion": "Arroz frito al wok con pollo, huevo y cebolla china",
+      "imagenUrl": null,
+      "precio": 22,
+      "disponible": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000014",
+      "categoriaId": "c0000000-0000-4000-8000-000000000002",
+      "nombre": "Pachamanca a la olla",
+      "descripcion": "Plato de temporada (no publicado en esta sede)",
+      "imagenUrl": null,
+      "precio": 38,
+      "disponible": true,
+      "publicado": false
     }
   ]
 }

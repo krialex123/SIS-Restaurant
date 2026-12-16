@@ -13,7 +13,7 @@ public class CatalogoTests
         var servidor = Soporte.ServidorDemo();
         var servicio = new CatalogoServiceSimulado(Soporte.Cliente(servidor));
 
-        var carta = await servicio.ObtenerCartaAsync();
+        var carta = await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
 
         Assert.True(servicio.EsSimulado);
         Assert.Equal("PEN", carta.Moneda);
@@ -31,8 +31,8 @@ public class CatalogoTests
         var servidor = Soporte.ServidorDemo();
         var servicio = new CatalogoServiceSimulado(Soporte.Cliente(servidor));
 
-        await servicio.ObtenerCartaAsync();
-        await servicio.ObtenerCartaAsync();
+        await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
+        await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
 
         Assert.Single(servidor.Peticiones);
     }
@@ -61,11 +61,11 @@ public class CatalogoTests
     public async Task ObtenerProducto_DevuelveElProductoOnull()
     {
         ICatalogoService servicio = new CatalogoServiceSimulado(Soporte.Cliente(Soporte.ServidorDemo()));
-        var carta = await servicio.ObtenerCartaAsync();
+        var carta = await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
         var existente = carta.Productos[0];
 
-        Assert.Equal(existente, await servicio.ObtenerProductoAsync(existente.Id));
-        Assert.Null(await servicio.ObtenerProductoAsync(Guid.NewGuid()));
+        Assert.Equal(existente, await servicio.ObtenerProductoAsync(Soporte.SedeCentro, existente.Id));
+        Assert.Null(await servicio.ObtenerProductoAsync(Soporte.SedeCentro, Guid.NewGuid()));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class CatalogoTests
         });
         var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor));
 
-        var carta = await servicio.ObtenerCartaAsync();
+        var carta = await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
 
         Assert.False(servicio.EsSimulado);
         Assert.Equal(12, carta.Version);
@@ -103,7 +103,7 @@ public class CatalogoTests
         var servidor = new ManejadorFalso(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor));
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => servicio.ObtenerCartaAsync());
+        await Assert.ThrowsAsync<HttpRequestException>(() => servicio.ObtenerCartaAsync(Soporte.SedeCentro));
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class CatalogoTests
         // solo se haya hecho la lectura de la carta (GET) durante todo el flujo.
         var servidor = Soporte.ServidorDemo();
         var servicio = new CatalogoServiceSimulado(Soporte.Cliente(servidor));
-        var carta = await servicio.ObtenerCartaAsync();
+        var carta = await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
         var carrito = new CarritoState(new SesionAlmacenMemoria());
 
         carrito.Agregar(carta.Productos.First(p => p.Disponible), 2);

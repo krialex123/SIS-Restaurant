@@ -1,11 +1,11 @@
-@if (!string.IsNullOrWhiteSpace(Producto.ImagenUrl))
-{
-    <div class="ilu @(Grande ? "ilu-grande" : "")"><img src="@Producto.ImagenUrl" alt="" loading="lazy" /></div>
-}
-else
-{
-    <div class="ilu @(Grande ? "ilu-grande" : "")" aria-hidden="true"><span class="ilu-emoji">@Ilustraciones.Emoji(Producto)</span></div>
-}
+@* Imagen del plato con respaldo: sin URL, o si la imagen no carga, se ve la ilustración. *@
+<div class="ilu @(Grande ? "ilu-grande" : "")" aria-hidden="@(string.IsNullOrWhiteSpace(Producto.ImagenUrl) ? "true" : null)">
+    <span class="ilu-emoji" aria-hidden="true">@Ilustraciones.Emoji(Producto)</span>
+    @if (!string.IsNullOrWhiteSpace(Producto.ImagenUrl))
+    {
+        <img src="@Producto.ImagenUrl" alt="" loading="lazy" onerror="this.remove()" />
+    }
+</div>
 
 @code {
     [Parameter, EditorRequired]

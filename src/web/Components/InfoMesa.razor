@@ -1,0 +1,14 @@
+@* Sede, salón y mesa de la sesión actual. *@
+<dl class="info-mesa @(Grande ? "grande" : "")" aria-label="Tu mesa">
+    <div><dt>Sede</dt><dd>@Contexto.Sede</dd></div>
+    <div><dt>Salón</dt><dd>@Contexto.Salon</dd></div>
+    <div><dt>Mesa</dt><dd>@Contexto.Numero.ToString("D2")</dd></div>
+</dl>
+
+@code {
+    [Parameter, EditorRequired]
+    public ContextoMesa Contexto { get; set; } = default!;
+
+    [Parameter]
+    public bool Grande { get; set; }
+}

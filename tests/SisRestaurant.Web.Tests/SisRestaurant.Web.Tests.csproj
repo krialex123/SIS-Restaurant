@@ -16,5 +16,6 @@
   <ItemGroup>
     <!-- Valida el JSON demo real (el mismo que sirve la web) contra los DTO. -->
     <Content Include="../../src/web/wwwroot/demo/carta-demo.json" Link="demo/carta-demo.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../src/web/wwwroot/demo/carta-demo-norte.json" Link="demo/carta-demo-norte.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

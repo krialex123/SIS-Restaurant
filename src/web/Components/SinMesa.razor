@@ -3,16 +3,20 @@
     {
         <div class="vacio-ico" aria-hidden="true">📱</div>
         <h1>Escanea el QR de tu mesa</h1>
-        <p>Para ver la carta necesitamos saber en qué mesa estás.</p>
+        <p>Para ver la carta necesitamos saber en qué sede y mesa estás. No necesitas registrarte.</p>
     }
     <div class="mesas-demo">
-        <p class="ds"><strong>Solo Fase 1 (simulación):</strong> elige una mesa de prueba.</p>
-        <div class="mesas-demo-lista">
-            @foreach (var token in MesaServiceSimulado.TokensDemo)
-            {
-                <a class="btn sec" href="mesa/@token">Mesa @token[^2..]</a>
-            }
-        </div>
+        <p class="ds"><strong>Simulación:</strong> la validación del QR todavía no usa la API. Elige un QR de prueba.</p>
+        @foreach (var grupo in MesaServiceSimulado.Accesos.GroupBy(a => a.Grupo))
+        {
+            <p class="mesas-demo-grupo">@grupo.Key</p>
+            <div class="mesas-demo-lista">
+                @foreach (var acceso in grupo)
+                {
+                    <a class="btn sec" href="mesa/@acceso.Token">@acceso.Etiqueta</a>
+                }
+            </div>
+        }
     </div>
 </section>
 

@@ -1,4 +1,89 @@
-# AVANCE — Fase 1, Aplicación web (Integrante 3)
+# AVANCE — Aplicación web (Integrante 3)
+
+## Fase 2 · Entrega 1 — Carta y QR
+
+**Rama:** `feature/fase-02-web`, creada desde `main` de `krialex123/SIS-Restaurant` en `c31f9aa` (fusión del PR #30) · **Fecha:** 15/12/2026 (hora de Lima)
+**Estado:** publicada en el PR #31 (`feature/fase-02-web` → `main`, abierto y sin merge). Las correcciones de la revisión técnica de Alexander se hacen sobre la misma rama (ver sección 6).
+**Alcance:** solo `src/web` y `tests/SisRestaurant.Web.Tests`. No se tocaron contratos compartidos, migraciones, API, POS, Dockerfile ni CI.
+
+### 1. Qué se hizo
+- **Acceso por QR:** `/mesa/{token}` valida el QR y muestra sede, salón y mesa antes de entrar. Sin registro del comensal. La cabecera muestra `Sede · Mesa` y la carta repite los tres datos.
+- **Errores de QR:** inválido, revocado, sesión vencida y sin conexión, cada uno con su mensaje. En todos se borra la mesa de la sesión (no se puede enviar) y se ofrece **Volver a escanear**; sin conexión también ofrece **Reintentar**.
+- **Sesión con vencimiento:** `ContextoMesa.VenceUtc`. Con la sesión vencida la carta se puede mirar, pero el botón de confirmar se deshabilita y se vuelve a comprobar al hacer clic. Un contexto guardado por la Fase 1 (sin sede) obliga a escanear de nuevo.
+- **Sesión y carrito separados por mesa:** el carrito guarda la mesa dueña (sede + mesa). Cambiar de local o de mesa empieza un carrito nuevo y lo avisa; volver a escanear la misma mesa lo conserva.
+- **Carta por sede:** búsqueda por nombre (sin tildes ni mayúsculas) combinada con el filtro de categoría; imagen con ilustración de respaldo si no hay URL o no carga; descripción; precio en S/. Los platos no publicados no aparecen (ni en búsqueda, detalle o carrito); los agotados se ven y no se pueden agregar.
+- **Adaptadores reales y simulados separados:** `Services/Api/CatalogoServiceApi.cs` (el mismo de la Fase 1, ahora con caché por sede) y `Services/Simulado/` (`CatalogoServiceSimulado`, `MesaServiceSimulado`, `SedesDemo`). `AdaptadoresWeb` los elige según `appsettings.json` y publica `EstadoIntegracion`, que la interfaz usa para los avisos.
+- **Datos demo de dos sedes:** Centro (`carta-demo.json`, chaufa S/ 22, Pachamanca no publicada) y Norte (`carta-demo-norte.json`, chaufa S/ 25, Lomo saltado agotado, Picarones no publicados), como el ejemplo de la guía.
+- Se conserva la regla aprobada en la Fase 1: **máximo 20 unidades por línea**, y pasarse se rechaza sin cambiar la cantidad.
+
+### 2. Qué sigue simulado
+| Parte | Por qué |
+|---|---|
+| Validación del QR (`POST /api/v1/public/mesa/validar`) | El endpoint **no existe**. La forma de `ContextoMesa` (sucursal, sede, mesa, salón, número, vencimiento) es una **propuesta**. |
+| Carta por sede | La API de demostración devuelve una sola carta y no recibe la sede. Con `Modo = Api` se muestra esa carta para cualquier sede. |
+| Campo `publicado` | Opcional en la web y por defecto `true`; la API no lo envía. |
+| Confirmación del pedido | Sigue siendo local (`DEMO-0001`). `POST /pedidos` y `GET /pedidos/{id}` son propuestas de la entrega 2. |
+
+### 3. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 14 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **89 correctas**, 0 fallidas (47 en la Fase 1, 42 nuevas) |
+| Recorrido en Chrome headless (390×844 y 1280×800) | 0 problemas: sede/salón/mesa, búsqueda, no publicados, agotados, cambio de sede con carrito nuevo, 4 errores de QR, sesión vencida, volver a escanear, sin scroll horizontal, sin errores de consola |
+
+**No verificado:** Windows, Edge, Firefox, Safari y un celular real; el proyecto WPF se compiló en Linux con `EnableWindowsTargeting`, no se ejecutó. `Modo = Api` se probó con pruebas unitarias (servidor falso), no contra la API en ejecución.
+
+### 4. Para acordar con Alexander
+1. Contrato de `POST /api/v1/public/mesa/validar`: ¿devuelve sucursal, nombre de sede, salón, mesa, número y vencimiento de sesión como `ContextoMesa`? ¿Qué códigos usa para inválido, revocado y vencido (p. ej. 404, 410, 401)?
+2. ¿Cómo recibe `GET /carta` la sede: por la sesión validada (cabecera o token) o por parámetro? Hoy la web no envía nada para no inventar.
+3. ¿La carta incluirá `publicado` o la vista CartaPublicada ya filtra los no publicados?
+4. Duración de la sesión de mesa (la demo usa 2 h) y si puede renovarse.
+5. ~~`VersionCarta`: BIGINT en MySQL frente a `int` en el DTO web.~~ Resuelto en la revisión del PR #31: `CartaDto.Version` es `long`.
+6. CORS para la web o API que sirva la web publicada.
+
+### 5. Siguiente
+Entrega 2 (pedidos): envío con clave de reintento, revisión de precios, consulta del pedido; coordinar con César la recepción en el POS. Ver también los pendientes de la sección 6.
+
+### 6. Cambios por la revisión técnica del PR #31 (Fase 2, entrega 1)
+
+Revisión de Alexander: el avance cumple el alcance de la entrega 1; antes de integrar pide las correcciones siguientes. Se hicieron sobre `feature/fase-02-web`, encima de `3a34aa3` (lo publicado en el PR), sin merge y sin otro PR.
+
+| Punto de la revisión | Qué cambió |
+|---|---|
+| 1. `CartaDto.Version` de `int` a `long` | `Models/CartaDtos.cs`: `long Version`, igual que `VersionCarta` BIGINT de MySQL y `long VersionCarta` del backend. Los JSON demo siguen leyéndose. |
+| 2. Bloquear la confirmación si `RestauranteDisponible` es falso | Nueva regla `ReglasConfirmacion` (`Services/ReglasConfirmacion.cs`): con la carta vigente en `restauranteDisponible: false` el botón **Confirmar pedido DEMO** queda deshabilitado, el panel muestra «Restaurante no disponible» y el carrito se conserva. La carta se puede seguir mirando. |
+| 3. Conservar el carrito y bloquear si no se puede revalidar | Nuevo `RevalidacionCartaState` (`Services/RevalidacionCartaState.cs`), compartido por carta, detalle, panel lateral y `/carrito`. Si la consulta de la carta falla (sin red, error HTTP, JSON inválido o tiempo agotado) el carrito **no se toca** y la confirmación queda bloqueada («Sin conexión»). Antes de la primera consulta también se bloquea («Revisando la carta y los precios…»). |
+| 4. Reintentar después de recuperar la conexión | **Reintentar** en el carrito, en el panel lateral y en la carta (si falló la carga inicial, o como aviso sobre la última carta leída). Un reintento exitoso resincroniza precios y disponibilidad y desbloquea solo si las demás condiciones se cumplen (mesa vigente, restaurante disponible, sin agotados, carrito validado). Si llega tarde la respuesta de una consulta anterior, se ignora. |
+| 5. Pago online deshabilitado sin pasarela | `MediosPago.PasarelaOnlineHabilitada` = `false` y `MediosPago.EstaHabilitado`. El radio «En línea» se ve deshabilitado con la etiqueta «Próximamente»; `EstablecerMedioPago("online")` se ignora; un `"online"` guardado en la sesión **no se restaura** (queda «En caja»); la confirmación demo exige un medio habilitado. |
+| 6. Carrito antiguo sin mesa | Ya **no se adopta en silencio**. Si tiene productos se conserva, pero queda *pendiente de validar*: no se asocia a la mesa nueva ni se puede confirmar hasta que la persona elija **Usar en esta mesa** o **Empezar uno nuevo** (en la bienvenida del QR y en el carrito/panel). Si está vacío, se asocia a la mesa directamente. Volver a escanear la mesa dueña lo conserva; cambiar de mesa o local sigue empezando uno nuevo. |
+| 7. Pruebas unitarias | 31 pruebas nuevas en `RevisionPr31Tests.cs` (`VersionCartaTests`, `RevalidacionCartaTests`, `PagoOnlineTests`, `CarritoAntiguoTests`). Se reemplazó `CarritoDeLaFase1_SinMesa_SeAdopta` y se ajustaron 2 pruebas de la Fase 1 que elegían pago en línea. Total web: **120**. |
+| 8. Evidencia de pruebas web del último commit | Va en el paquete de la revisión (`evidencia/`): compilación de la solución y `dotnet test` de POS, API y web sobre el commit final. |
+| 9. Capturas móvil y escritorio | 390×844 y 1280×800: pago en línea deshabilitado, restaurante no disponible (carta y carrito), sin conexión con Reintentar y reintento exitoso (carrito y carta), carrito antiguo pendiente (bienvenida y carrito), validado y confirmación DEMO con pago en caja. |
+
+**Cómo quedó la validación del carrito antiguo (decisión de diseño):**
+- El carrito guarda dos claves: `MesaClave` (mesa **dueña**, solo cuando está validado) y `MesaAtencion` (mesa del último QR válido). Un carrito con productos y `MesaClave` distinta de la mesa actual está `PendienteDeValidar`.
+- La decisión es explícita y se guarda en `sessionStorage`: recargar la página no la adopta (el `AsignarMesa` que hace `MainLayout` al recargar respeta el pendiente).
+- Si la persona vacía el carrito pendiente, pasa a ser de la mesa actual: al agregar algo nuevo no vuelve a pedir validación.
+- Si con un carrito pendiente se escanea otra mesa, sigue conservado y pendiente (no se borra sin preguntar).
+- `CarritoState.ConfirmarDemo` también se niega a confirmar un carrito pendiente, aunque se llame sin pasar por la interfaz.
+- Mientras está pendiente se pueden seguir agregando productos; la confirmación sigue bloqueada hasta validarlo.
+
+**Sigue igual:** máximo 20 unidades por línea; la demo no crea pedidos ni pagos reales; el QR sigue simulado.
+
+**No se tocó:** contratos compartidos, migraciones, API, POS, Dockerfile ni CI.
+
+#### Pendiente para la entrega 2 (consideraciones de la revisión, no implementadas)
+- **`SesionMesaId` y `SesionComensalId`** para diferenciar atenciones de una misma mesa. Hay que acordar antes el contrato con el responsable del backend; la web no inventa esos campos. Cuando existan, la validación del carrito anterior podrá basarse en la sesión de mesa en lugar de la clave sede + mesa.
+- **Cambio de precios:** avisar al cliente cuando cambie un precio del carrito y pedir una nueva confirmación. Hoy la revalidación actualiza el precio en silencio y el backend valida el total.
+- **Estados del pedido y del pago separados.**
+- **Simulaciones identificadas** (`MesaServiceSimulado`, `CatalogoServiceSimulado`, confirmación `DEMO-0001`) hasta tener los endpoints definitivos.
+- Corresponde al backend: contratos definitivos, validación real del QR, persistencia en MySQL, CORS y sincronización con SQLite.
+
+---
+
+# Historial — Fase 1
 
 **Rama:** `feature/fase-01-web` (publicada en el fork `enriquezg05-lgtm/SIS-Restaurant`, PR #30 hacia `krialex123/SIS-Restaurant`) · **Fecha:** 15/12/2026 (hora de Lima)
 **Alcance:** días 3 a 5 del plan — prototipo web **simulado**, sin tocar el backend ni el POS.
