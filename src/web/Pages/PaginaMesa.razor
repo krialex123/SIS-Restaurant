@@ -2,46 +2,86 @@
 @inject IMesaService Mesas
 @inject MesaState Mesa
 @inject CarritoState Carrito
+@inject FiltroCartaState Filtro
+@inject EstadoIntegracion Integracion
 @inject NavigationManager Nav
 
 <PageTitle>Mesa · SIS-Restaurant</PageTitle>
 
-@if (_invalida)
+@if (_resultado is null)
 {
-    <section class="mensaje-central">
-        <div class="vacio-ico" aria-hidden="true">🪑</div>
-        <h1>Mesa no válida</h1>
-        <p>No reconocemos este código QR. Escanéalo de nuevo o pide ayuda al mozo.</p>
-        <SinMesa MostrarTitulo="false" />
+    <div class="cargando" role="status"><h1 class="solo-lectores">Validando tu mesa</h1><span class="spinner" aria-hidden="true"></span> Validando tu mesa…</div>
+}
+else if (_resultado.Contexto is { } contexto)
+{
+    <section class="acceso anim-in">
+        <div class="acceso-ico" aria-hidden="true">🍽️</div>
+        <h1>¡Bienvenido!</h1>
+        <p class="ds">Estás en:</p>
+        <InfoMesa Contexto="contexto" Grande="true" />
+        <p class="ds">No necesitas registrarte. Tu sesión dura @Duracion() en este navegador.</p>
+        @if (_carritoNuevo)
+        {
+            <p class="aviso" role="status">Cambiaste de local o de mesa: empezamos un carrito nuevo.</p>
+        }
+        @if (Integracion.MesaSimulada)
+        {
+            <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada con datos de prueba. La validación con la API (POST /mesa/validar) aún no está acordada.</p>
+        }
+        <a class="btn verde" href="carta">Ver la carta</a>
     </section>
 }
 else
 {
-    <div class="cargando" role="status"><h1 class="solo-lectores">Abriendo tu mesa</h1><span class="spinner" aria-hidden="true"></span> Abriendo tu mesa…</div>
+    <AvisoQr Estado="_resultado.Estado" Reintentar="ValidarAsync" VolverAEscanear="VolverAEscanearAsync" />
+    <SinMesa MostrarTitulo="false" />
 }
 
 @code {
-    private bool _invalida;
+    private ResultadoValidacionMesa? _resultado;
+    private bool _carritoNuevo;
 
     [Parameter]
     public string Token { get; set; } = "";
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => ValidarAsync();
+
+    private async Task ValidarAsync()
     {
-        _invalida = false;
-        var contexto = await Mesas.ValidarAsync(Token);
-        if (contexto is null || !contexto.SesionActiva)
+        _resultado = null;
+        _carritoNuevo = false;
+        var resultado = await Mesas.ValidarAsync(Token);
+        if (resultado.Contexto is { } contexto)
         {
-            _invalida = true;
-            return;
+            if (Mesa.Contexto?.Clave != contexto.Clave)
+            {
+                Filtro.Reiniciar();
+            }
+
+            _carritoNuevo = Carrito.AsignarMesa(contexto.Clave);
+            await Mesa.EstablecerAsync(contexto);
+        }
+        else
+        {
+            // QR inválido, revocado, vencido o sin conexión: sin mesa no hay envío posible.
+            // El carrito se conserva: si se vuelve a escanear la misma mesa, sigue ahí.
+            await Mesa.LimpiarAsync();
         }
 
-        if (Mesa.Contexto is { } actual && actual.Token != contexto.Token && !Carrito.Vacio)
-        {
-            Carrito.Vaciar();
-        }
+        _resultado = resultado;
+    }
 
-        await Mesa.EstablecerAsync(contexto);
-        Nav.NavigateTo("carta", replace: true);
+    private async Task VolverAEscanearAsync()
+    {
+        await Mesa.LimpiarAsync();
+        Nav.NavigateTo("");
+    }
+
+    private string Duracion()
+    {
+        var restante = Mesa.TiempoRestante;
+        return restante.TotalMinutes >= 60
+            ? $"{Math.Round(restante.TotalHours, 1):0.#} h"
+            : $"{Math.Max(1, (int)Math.Ceiling(restante.TotalMinutes))} min";
     }
 }

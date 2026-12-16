@@ -1,12 +1,14 @@
 @page "/carta"
+@implements IDisposable
 @inject ICatalogoService Catalogo
 @inject CarritoState Carrito
 @inject MesaState Mesa
 @inject FiltroCartaState Filtro
+@inject NavigationManager Nav
 
 <PageTitle>Carta · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is null)
+@if (Mesa.Contexto is not { } contexto)
 {
     <SinMesa />
 }
@@ -14,7 +16,15 @@ else
 {
     <EstructuraConPanel>
         <div class="carta">
-            <h1 class="saludo">¡Bienvenido! <small>¿Qué se te antoja hoy?</small></h1>
+            <div class="carta-cabecera">
+                <h1 class="saludo">¡Bienvenido! <small>¿Qué se te antoja hoy?</small></h1>
+                <InfoMesa Contexto="contexto" />
+            </div>
+
+            @if (!Mesa.SesionVigente)
+            {
+                <AvisoQr Estado="EstadoQr.Vencido" Compacto="true" VolverAEscanear="VolverAEscanearAsync" />
+            }
 
             @if (_error is not null)
             {
@@ -30,7 +40,19 @@ else
             }
             else
             {
-                <FiltroCategorias Categorias="_carta.Categorias" Seleccionada="Filtro.CategoriaId" SeleccionadaChanged="Elegir" />
+                <div class="carta-filtros">
+                    <label class="buscador">
+                        <span class="solo-lectores">Buscar plato por nombre</span>
+                        <span class="buscador-ico" aria-hidden="true">🔎</span>
+                        <input type="search" placeholder="Buscar plato…" autocomplete="off" maxlength="60"
+                               value="@Filtro.Texto" @oninput="Buscar" />
+                        @if (!string.IsNullOrEmpty(Filtro.Texto))
+                        {
+                            <button type="button" class="buscador-limpiar" aria-label="Limpiar búsqueda" @onclick="LimpiarBusqueda">✕</button>
+                        }
+                    </label>
+                    <FiltroCategorias Categorias="CartaFiltro.Categorias(_carta)" Seleccionada="Filtro.CategoriaId" SeleccionadaChanged="Elegir" />
+                </div>
                 <div class="carta-lista">
                     @if (!_carta.RestauranteDisponible)
                     {
@@ -39,7 +61,17 @@ else
 
                     @if (_visibles.Count == 0)
                     {
-                        <p class="ds">No hay productos en esta categoría.</p>
+                        <div class="sin-resultados" role="status">
+                            @if (string.IsNullOrWhiteSpace(Filtro.Texto))
+                            {
+                                <p class="ds">No hay productos en esta categoría.</p>
+                            }
+                            else
+                            {
+                                <p class="ds">No encontramos platos con «@Filtro.Texto».</p>
+                                <button type="button" class="btn sec" @onclick="LimpiarBusqueda">Ver toda la carta</button>
+                            }
+                        </div>
                     }
 
                     <div class="grilla-productos">
@@ -61,6 +93,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Mesa.OnChange += Redibujar;
         if (Mesa.Contexto is not null)
         {
             await CargarAsync();
@@ -69,10 +102,15 @@ else
 
     private async Task CargarAsync()
     {
+        if (Mesa.Contexto is not { } contexto)
+        {
+            return;
+        }
+
         _error = null;
         try
         {
-            _carta = await Catalogo.ObtenerCartaAsync();
+            _carta = await Catalogo.ObtenerCartaAsync(contexto.SucursalId);
             Carrito.Sincronizar(_carta);
             Filtrar();
         }
@@ -82,6 +120,18 @@ else
         }
     }
 
+    private void Buscar(ChangeEventArgs e)
+    {
+        Filtro.Texto = e.Value?.ToString() ?? "";
+        Filtrar();
+    }
+
+    private void LimpiarBusqueda()
+    {
+        Filtro.Texto = "";
+        Filtrar();
+    }
+
     private void Elegir(Guid? categoriaId)
     {
         Filtro.CategoriaId = categoriaId;
@@ -89,9 +139,15 @@ else
     }
 
     private void Filtrar()
+        => _visibles = _carta is null ? [] : CartaFiltro.Aplicar(_carta, Filtro.Texto, Filtro.CategoriaId);
+
+    private async Task VolverAEscanearAsync()
     {
-        _visibles = _carta is null
-            ? []
-            : _carta.Productos.Where(p => Filtro.CategoriaId is null || p.CategoriaId == Filtro.CategoriaId).ToList();
+        await Mesa.LimpiarAsync();
+        Nav.NavigateTo("");
     }
+
+    private void Redibujar() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Mesa.OnChange -= Redibujar;
 }

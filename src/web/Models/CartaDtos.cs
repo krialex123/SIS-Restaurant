@@ -11,6 +11,10 @@ public sealed record CartaDto(
 
 public sealed record CategoriaDto(Guid Id, string Nombre);
 
+/// <param name="Publicado">
+/// Opcional. La API de demostración no lo envía (se asume <c>true</c>). Refleja ProductoSucursal.Publicado:
+/// un plato no publicado no se muestra; uno publicado pero no disponible se muestra como agotado.
+/// </param>
 public sealed record ProductoDto(
     Guid Id,
     Guid CategoriaId,
@@ -18,4 +22,5 @@ public sealed record ProductoDto(
     string? Descripcion,
     string? ImagenUrl,
     decimal Precio,
-    bool Disponible);
+    bool Disponible,
+    bool Publicado = true);

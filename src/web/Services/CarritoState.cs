@@ -55,6 +55,9 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     public PedidoDemo? UltimoPedido { get; private set; }
 
+    /// <summary>Mesa dueña del carrito (<see cref="ContextoMesa.Clave"/>: sede + mesa). Null en carritos de la Fase 1.</summary>
+    public string? MesaClave { get; private set; }
+
     public int Unidades => _items.Sum(i => i.Cantidad);
 
     public decimal Subtotal => _items.Sum(i => i.Subtotal);
@@ -91,6 +94,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                     });
                 }
 
+                MesaClave = guardado.MesaClave;
+
                 if (MediosPago.EsValido(guardado.MedioPago))
                 {
                     MedioPago = guardado.MedioPago;
@@ -107,6 +112,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         {
             _items.Clear();
             UltimoPedido = null;
+            MesaClave = null;
         }
 
         OnChange?.Invoke();
@@ -194,6 +200,31 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         Notificar();
     }
 
+    /// <summary>
+    /// Asocia el carrito a la mesa validada. Si cambia el local o la mesa, el carrito y la última confirmación
+    /// se descartan: la sesión y los precios de otra mesa no se mezclan. Devuelve true si se vació algo.
+    /// Un carrito sin dueño (guardado por la Fase 1) se adopta y luego se resincroniza con la carta.
+    /// </summary>
+    public bool AsignarMesa(string clave)
+    {
+        if (MesaClave == clave)
+        {
+            return false;
+        }
+
+        var vaciado = false;
+        if (MesaClave is not null && (_items.Count > 0 || UltimoPedido is not null))
+        {
+            _items.Clear();
+            UltimoPedido = null;
+            vaciado = true;
+        }
+
+        MesaClave = clave;
+        Notificar();
+        return vaciado;
+    }
+
     public void EstablecerMedioPago(string medioPago)
     {
         if (MediosPago.EsValido(medioPago) && medioPago != MedioPago)
@@ -212,7 +243,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         var cambio = false;
         foreach (var item in _items)
         {
-            var vigente = carta.Productos.FirstOrDefault(p => p.Id == item.Producto.Id);
+            // Un plato que dejó de publicarse se trata como si ya no existiera.
+            var vigente = carta.Productos.FirstOrDefault(p => p.Id == item.Producto.Id && p.Publicado);
             var nuevo = vigente ?? item.Producto with { Disponible = false };
             if (nuevo != item.Producto)
             {
@@ -257,7 +289,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     {
         var guardado = new CarritoGuardado(
             _items.Select(i => new LineaGuardada(i.Producto, i.Cantidad, i.Observacion)).ToList(),
-            MedioPago);
+            MedioPago,
+            MesaClave);
         await almacen.GuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
 
         if (UltimoPedido is null)
@@ -302,5 +335,5 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     private sealed record LineaGuardada(ProductoDto Producto, int Cantidad, string? Observacion);
 
-    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago);
+    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null);
 }

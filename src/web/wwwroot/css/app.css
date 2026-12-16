@@ -205,3 +205,51 @@ textarea:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 4
   .detalle-tarjeta { display: grid; grid-template-columns: 1fr 1fr; }
   .hero { height: auto; min-height: 320px; }
 }
+
+/* ---------- Fase 2 · Entrega 1: acceso por QR, sede y búsqueda ---------- */
+.ilu { position: relative; }
+.ilu img { position: absolute; inset: 0; }
+.mesa-chip-sede { display: none; }
+.carta-cabecera { display: flex; flex-direction: column; gap: 6px; }
+.info-mesa { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.info-mesa > div { display: flex; gap: 6px; align-items: baseline; background: var(--superficie); border: 1px solid var(--borde); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.info-mesa dt { color: var(--texto-2); font-weight: 600; }
+.info-mesa dd { margin: 0; font-weight: 800; color: var(--texto); }
+.info-mesa.grande { flex-direction: column; gap: 8px; width: 100%; max-width: 360px; }
+.info-mesa.grande > div { justify-content: space-between; border-radius: 14px; padding: 12px 16px; font-size: 16px; box-shadow: var(--sombra); }
+.info-mesa.grande dd { font-size: 18px; }
+.acceso { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 12px; text-align: center; }
+.acceso h1 { font-size: 26px; color: var(--primario-osc); }
+.acceso-ico { font-size: 56px; }
+.acceso .aviso { max-width: 360px; text-align: left; }
+.acceso .btn { min-width: 220px; }
+.aviso-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 12px auto; padding: 24px 16px; max-width: 480px; text-align: center; background: #FEF2F2; border: 1px solid #FECACA; border-radius: var(--radio); color: #7F1D1D; }
+.aviso-qr h1, .aviso-qr h2 { color: #7F1D1D; font-size: 21px; }
+.aviso-qr p { margin: 4px 0; }
+.aviso-qr-bloqueo { font-weight: 700; font-size: 14px; }
+.aviso-qr-acciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+.aviso-qr.compacto { flex-direction: row; align-items: flex-start; text-align: left; max-width: none; padding: 12px 14px; margin: 8px 0; }
+.aviso-qr.compacto .vacio-ico { font-size: 28px; }
+.aviso-qr.compacto h2 { font-size: 16px; }
+.aviso-qr.compacto .aviso-qr-acciones { justify-content: flex-start; }
+.carta-filtros { min-width: 0; }
+.buscador { position: relative; display: flex; align-items: center; margin-top: 10px; }
+.buscador-ico { position: absolute; left: 12px; font-size: 16px; pointer-events: none; }
+.buscador input { width: 100%; min-height: 44px; padding: 8px 40px 8px 38px; border: 2px solid var(--borde); border-radius: 999px; background: var(--superficie); color: var(--texto); font: inherit; font-size: 15px; }
+.buscador input:focus-visible { outline: 3px solid var(--foco); outline-offset: 1px; }
+.buscador input::-webkit-search-cancel-button { display: none; }
+.buscador-limpiar { position: absolute; right: 4px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--texto-2); font-size: 16px; cursor: pointer; }
+.sin-resultados { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 0; }
+.enlace-boton { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.mesas-demo-grupo { margin-top: 14px; font-size: 13px; font-weight: 700; color: var(--texto); }
+
+@media (min-width: 768px) {
+  .mesa-chip-sede { display: inline; }
+  .carta-cabecera { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 12px; }
+}
+
+@media (min-width: 1024px) {
+  .carta-cabecera, .carta > .aviso-qr { grid-column: 1 / -1; }
+  .carta-filtros { position: sticky; top: 84px; }
+  .carta-filtros .filtro { position: static; }
+}

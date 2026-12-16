@@ -60,7 +60,11 @@
             <div class="help">Simulación: no se procesa ningún pago real. El backend valida precios y total.</div>
         </fieldset>
 
-        <button type="button" class="btn verde confirmar" disabled="@(!Carrito.PuedeConfirmar)" @onclick="Confirmar">Confirmar pedido DEMO</button>
+        @if (!Mesa.SesionVigente)
+        {
+            <div class="aviso-item" role="alert">🔒 @MensajesQr.EnvioBloqueado <button type="button" class="enlace-boton" @onclick="VolverAEscanearAsync">Volver a escanear</button></div>
+        }
+        <button type="button" class="btn verde confirmar" disabled="@(!Carrito.PuedeConfirmar || !Mesa.SesionVigente)" @onclick="Confirmar">Confirmar pedido DEMO</button>
     }
 </section>
 
@@ -92,8 +96,22 @@
         Carrito.Quitar(item);
     }
 
+    private async Task VolverAEscanearAsync()
+    {
+        await Mesa.LimpiarAsync();
+        Nav.NavigateTo("");
+    }
+
     private void Confirmar()
     {
+        if (!Mesa.SesionVigente)
+        {
+            // La sesión pudo vencer con la pantalla abierta: se revisa en el momento del clic.
+            Toast.Mostrar("⚠️ " + MensajesQr.Titulo(EstadoQr.Vencido), esError: true);
+            Mesa.Revisar();
+            return;
+        }
+
         if (Carrito.ConfirmarDemo(Mesa.Contexto?.Numero) is not null)
         {
             Nav.NavigateTo("confirmacion");

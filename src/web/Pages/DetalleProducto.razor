@@ -109,9 +109,10 @@ else
         _observacion = null;
         try
         {
-            var carta = await Catalogo.ObtenerCartaAsync();
+            var carta = await Catalogo.ObtenerCartaAsync(Mesa.Contexto.SucursalId);
             Carrito.Sincronizar(carta);
-            _producto = carta.Productos.FirstOrDefault(p => p.Id == Id);
+            // Un plato no publicado en esta sede no se muestra (queda como «no encontrado»).
+            _producto = carta.Productos.FirstOrDefault(p => p.Id == Id && p.Publicado);
             _error = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)

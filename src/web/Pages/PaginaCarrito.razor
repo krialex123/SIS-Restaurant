@@ -28,7 +28,7 @@ else
 
         try
         {
-            Carrito.Sincronizar(await Catalogo.ObtenerCartaAsync());
+            Carrito.Sincronizar(await Catalogo.ObtenerCartaAsync(Mesa.Contexto.SucursalId));
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
         {
