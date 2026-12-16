@@ -1,0 +1,16 @@
+@if (!string.IsNullOrWhiteSpace(Producto.ImagenUrl))
+{
+    <div class="ilu @(Grande ? "ilu-grande" : "")"><img src="@Producto.ImagenUrl" alt="" loading="lazy" /></div>
+}
+else
+{
+    <div class="ilu @(Grande ? "ilu-grande" : "")" aria-hidden="true"><span class="ilu-emoji">@Ilustraciones.Emoji(Producto)</span></div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProductoDto Producto { get; set; } = default!;
+
+    [Parameter]
+    public bool Grande { get; set; }
+}

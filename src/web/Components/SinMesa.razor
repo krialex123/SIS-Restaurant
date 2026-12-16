@@ -1,0 +1,22 @@
+<section class="mensaje-central">
+    @if (MostrarTitulo)
+    {
+        <div class="vacio-ico" aria-hidden="true">📱</div>
+        <h1>Escanea el QR de tu mesa</h1>
+        <p>Para ver la carta necesitamos saber en qué mesa estás.</p>
+    }
+    <div class="mesas-demo">
+        <p class="ds"><strong>Solo Fase 1 (simulación):</strong> elige una mesa de prueba.</p>
+        <div class="mesas-demo-lista">
+            @foreach (var token in MesaServiceSimulado.TokensDemo)
+            {
+                <a class="btn sec" href="mesa/@token">Mesa @token[^2..]</a>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public bool MostrarTitulo { get; set; } = true;
+}

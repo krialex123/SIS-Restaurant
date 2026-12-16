@@ -1,6 +1,24 @@
-@SisRestaurant.Api_HostAddress = http://localhost:5205
+@host = http://localhost:5205
 
-GET {{SisRestaurant.Api_HostAddress}}/weatherforecast/
+### Estado del servicio
+GET {{host}}/health
 Accept: application/json
 
-###
+### Servicio en ejecución
+GET {{host}}/health/live
+
+### Las siguientes rutas requieren Development
+GET {{host}}/openapi/v1.json
+Accept: application/json
+
+### Carta de ejemplo
+GET {{host}}/api/v1/public/carta
+Accept: application/json
+
+### Salones
+GET {{host}}/api/v1/pos/salones
+Accept: application/json
+
+### Mesas
+GET {{host}}/api/v1/pos/mesas
+Accept: application/json

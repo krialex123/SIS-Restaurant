@@ -1,0 +1,102 @@
+@inherits ComponenteSuscrito
+@inject NavigationManager Nav
+@inject ToastState Toast
+
+<section class="panel-carrito" aria-label="Tu pedido">
+    @if (MostrarTitulo)
+    {
+        <h2 class="panel-titulo">Tu pedido · Mesa @(Mesa.Contexto?.Numero.ToString("D2"))</h2>
+    }
+
+    @if (Carrito.Vacio)
+    {
+        <div class="vacio">
+            <div class="vacio-ico" aria-hidden="true">🛒</div>
+            <b>Tu carrito está vacío</b>
+            <p>Agrega algo rico desde la carta.</p>
+            <a class="btn" href="carta">Ver carta</a>
+        </div>
+    }
+    else
+    {
+        <div class="lista-items">
+            @foreach (var item in Carrito.Items)
+            {
+                <div @key="item.Clave" class="item @(_saliendo.Contains(item.Clave) ? "salir" : "nuevo") @(item.Producto.Disponible ? "" : "agotado")">
+                    <IlustracionProducto Producto="item.Producto" />
+                    <div class="item-info">
+                        <div class="item-top">
+                            <div class="item-nombre">
+                                <div class="nm">@item.Producto.Nombre@if (!item.Producto.Disponible){<span class="tag">AGOTADO</span>}</div>
+                                <div class="ds">@(item.Observacion is null ? "Sin observaciones" : "📝 " + item.Observacion)</div>
+                            </div>
+                            <div class="monto">@Moneda.Formato(item.Subtotal)</div>
+                        </div>
+                        @if (!item.Producto.Disponible)
+                        {
+                            <div class="aviso-item">Ya no está disponible: quítalo para confirmar.</div>
+                        }
+                        @if (item.Cantidad >= CarritoState.CantidadMaxima)
+                        {
+                            <div class="aviso-item" role="status">@CarritoState.MensajeCantidadMaxima</div>
+                        }
+                        <div class="ctrl">
+                            <button type="button" class="btn redondo sec" aria-label="Disminuir cantidad de @item.Producto.Nombre" @onclick="() => Cambiar(item, item.Cantidad - 1)">−</button>
+                            <b @key="item.Cantidad" class="pop">@item.Cantidad</b>
+                            <button type="button" class="btn redondo sec" aria-label="Aumentar cantidad de @item.Producto.Nombre" disabled="@(item.Cantidad >= CarritoState.CantidadMaxima)" @onclick="() => Cambiar(item, item.Cantidad + 1)">+</button>
+                            <button type="button" class="btn redondo sec quitar" aria-label="Quitar @item.Producto.Nombre" @onclick="() => Quitar(item)">🗑️</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="tot"><span>Subtotal (referencial)</span><NumeroAnimado Valor="Carrito.Subtotal" Clase="num" /></div>
+
+        <fieldset class="pago">
+            <legend>Medio de pago <span class="demo">DEMO</span></legend>
+            <label><input type="radio" name="pago" checked="@(Carrito.MedioPago == MediosPago.Caja)" @onchange="() => Carrito.EstablecerMedioPago(MediosPago.Caja)" /> 💵 En caja</label>
+            <label><input type="radio" name="pago" checked="@(Carrito.MedioPago == MediosPago.Online)" @onchange="() => Carrito.EstablecerMedioPago(MediosPago.Online)" /> 💳 En línea</label>
+            <div class="help">Simulación: no se procesa ningún pago real. El backend valida precios y total.</div>
+        </fieldset>
+
+        <button type="button" class="btn verde confirmar" disabled="@(!Carrito.PuedeConfirmar)" @onclick="Confirmar">Confirmar pedido DEMO</button>
+    }
+</section>
+
+@code {
+    private readonly HashSet<string> _saliendo = [];
+
+    [Parameter]
+    public bool MostrarTitulo { get; set; } = true;
+
+    private void Cambiar(ItemCarrito item, int cantidad)
+    {
+        if (cantidad < 1)
+        {
+            _ = Quitar(item);
+            return;
+        }
+
+        if (Carrito.CambiarCantidad(item, cantidad) == ResultadoCambio.CantidadMaximaSuperada)
+        {
+            Toast.Mostrar($"⚠️ {CarritoState.MensajeCantidadMaxima}", esError: true);
+        }
+    }
+
+    private async Task Quitar(ItemCarrito item)
+    {
+        _saliendo.Add(item.Clave);
+        await Task.Delay(300);
+        _saliendo.Remove(item.Clave);
+        Carrito.Quitar(item);
+    }
+
+    private void Confirmar()
+    {
+        if (Carrito.ConfirmarDemo(Mesa.Contexto?.Numero) is not null)
+        {
+            Nav.NavigateTo("confirmacion");
+        }
+    }
+}

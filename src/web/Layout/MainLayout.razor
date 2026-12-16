@@ -1,0 +1,69 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject MesaState Mesa
+@inject CarritoState Carrito
+@inject ICatalogoService Catalogo
+
+<div class="app">
+    <header class="cabecera">
+        <a class="marca" href="carta" aria-label="Ir a la carta">
+            <span class="marca-ico" aria-hidden="true">🍽️</span>
+            <span class="marca-texto">SIS-Restaurant</span>
+        </a>
+        <div class="cabecera-der">
+            @if (Mesa.Contexto is { } mesa)
+            {
+                <span class="mesa-chip">Mesa @mesa.Numero.ToString("D2") <span class="demo">DEMO</span></span>
+            }
+            <a class="carrito-enlace" href="carrito" aria-label="Ver carrito">
+                <span aria-hidden="true">🛒</span>
+                <BadgeCarrito />
+            </a>
+        </div>
+    </header>
+
+    <div class="banner-demo" role="note">
+        @if (Catalogo.EsSimulado)
+        {
+            <span><strong>Modo simulación:</strong> datos de prueba. No se registra ningún pedido ni pago.</span>
+        }
+        else
+        {
+            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). La confirmación es DEMO: no se registra ningún pedido ni pago.</span>
+        }
+    </div>
+
+    <main class="contenido">
+        @if (_listo)
+        {
+            @Body
+        }
+        else
+        {
+            <div class="cargando" role="status"><span class="spinner" aria-hidden="true"></span> Cargando…</div>
+        }
+    </main>
+
+    <ToastAviso />
+</div>
+
+@code {
+    private bool _listo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Mesa.OnChange += Redibujar;
+        Carrito.OnChange += Redibujar;
+        await Mesa.InicializarAsync();
+        await Carrito.InicializarAsync();
+        _listo = true;
+    }
+
+    private void Redibujar() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Mesa.OnChange -= Redibujar;
+        Carrito.OnChange -= Redibujar;
+    }
+}

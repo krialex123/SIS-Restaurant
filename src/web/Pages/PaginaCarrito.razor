@@ -1,0 +1,38 @@
+@page "/carrito"
+@inject ICatalogoService Catalogo
+@inject CarritoState Carrito
+@inject MesaState Mesa
+
+<PageTitle>Carrito · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+else
+{
+    <div class="pagina-simple">
+        <a class="volver" href="carta">← Volver a la carta</a>
+        <h1>Tu pedido 🧾</h1>
+        <PanelCarrito MostrarTitulo="false" />
+    </div>
+}
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        if (Mesa.Contexto is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Carrito.Sincronizar(await Catalogo.ObtenerCartaAsync());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // Sin carta no se puede revalidar: se muestra el carrito tal como está.
+        }
+    }
+}
