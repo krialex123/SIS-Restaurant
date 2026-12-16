@@ -73,14 +73,17 @@ public class SesionCarritoTests
     }
 
     [Fact]
-    public async Task CarritoDeLaFase1_SinMesa_SeAdopta()
+    public async Task CarritoDeLaFase1_SinMesa_SeConservaPeroNoSeAdoptaEnSilencio()
     {
         var carrito = new CarritoState(new SesionAlmacenMemoria());
         await carrito.InicializarAsync();
         carrito.Agregar(Soporte.Producto(), 2);
+        var clave = await ClaveAsync("demo-m05");
 
-        Assert.False(carrito.AsignarMesa(await ClaveAsync("demo-m05")));
+        Assert.False(carrito.AsignarMesa(clave));
         Assert.Equal(2, carrito.Unidades);
+        Assert.Null(carrito.MesaClave);
+        Assert.True(carrito.PendienteDeValidar(clave));
     }
 
     [Fact]

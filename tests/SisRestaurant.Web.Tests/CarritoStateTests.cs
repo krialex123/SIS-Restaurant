@@ -203,6 +203,7 @@ public class CarritoStateTests
     {
         var carrito = Nuevo();
         carrito.Agregar(Soporte.Producto(16.50m, nombre: "Causa"), 2, "sin mayonesa");
+        // Sin pasarela habilitada, elegir "en línea" se ignora: la demo confirma con pago en caja.
         carrito.EstablecerMedioPago(MediosPago.Online);
 
         var pedido = carrito.ConfirmarDemo(5);
@@ -211,7 +212,7 @@ public class CarritoStateTests
         Assert.StartsWith("DEMO-", pedido.Codigo);
         Assert.Equal(5, pedido.MesaNumero);
         Assert.Equal(33.00m, pedido.Subtotal);
-        Assert.Equal(MediosPago.Online, pedido.MedioPago);
+        Assert.Equal(MediosPago.Caja, pedido.MedioPago);
         Assert.Contains("DEMO", MediosPago.Etiqueta(pedido.MedioPago));
         Assert.Equal("sin mayonesa", Assert.Single(pedido.Lineas).Observacion);
         Assert.True(carrito.Vacio);
@@ -278,7 +279,7 @@ public class CarritoStateTests
         var almacen = new SesionAlmacenMemoria();
         var carrito = new CarritoState(almacen);
         carrito.Agregar(Soporte.Producto(16.50m, nombre: "Causa"), 3, "sin mayonesa");
-        carrito.EstablecerMedioPago(MediosPago.Online);
+        carrito.EstablecerMedioPago(MediosPago.Caja);
         await carrito.GuardarAsync();
 
         var recargado = new CarritoState(almacen);
@@ -289,7 +290,7 @@ public class CarritoStateTests
         Assert.Equal(3, item.Cantidad);
         Assert.Equal("sin mayonesa", item.Observacion);
         Assert.Equal(49.50m, recargado.Subtotal);
-        Assert.Equal(MediosPago.Online, recargado.MedioPago);
+        Assert.Equal(MediosPago.Caja, recargado.MedioPago);
     }
 
     [Fact]
