@@ -2,8 +2,9 @@ namespace SisRestaurant.Web.Models;
 
 // REAL: mismo formato que GET /api/v1/public/carta (src/api/Endpoints/DemoEndpoints.cs
 // y docs/arquitectura/diseno-tecnico-v0.2.md §4). Ids Guid, importes en PEN con 2 decimales.
+// Version es long: corresponde a VersionCarta BIGINT de MySQL (long VersionCarta en el modelo del backend).
 public sealed record CartaDto(
-    int Version,
+    long Version,
     string Moneda,
     bool RestauranteDisponible,
     IReadOnlyList<CategoriaDto> Categorias,

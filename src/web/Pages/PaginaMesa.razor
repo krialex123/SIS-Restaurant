@@ -24,6 +24,17 @@ else if (_resultado.Contexto is { } contexto)
         {
             <p class="aviso" role="status">Cambiaste de local o de mesa: empezamos un carrito nuevo.</p>
         }
+        @if (Carrito.PendienteDeValidar(contexto.Clave))
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🧺 Encontramos un carrito anterior sin mesa</b>
+                <p>Tiene @Carrito.Unidades @(Carrito.Unidades == 1 ? "unidad" : "unidades") por @Moneda.Formato(Carrito.Subtotal). No lo asociamos a esta mesa sin tu permiso: ¿lo usas aquí o empiezas uno nuevo?</p>
+                <div class="bloqueo-acciones">
+                    <button type="button" class="btn sec" @onclick="() => Carrito.UsarCarritoEnMesa(contexto.Clave)">Usar en esta mesa</button>
+                    <button type="button" class="btn sec" @onclick="() => Carrito.EmpezarCarritoNuevo(contexto.Clave)">Empezar uno nuevo</button>
+                </div>
+            </div>
+        }
         @if (Integracion.MesaSimulada)
         {
             <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada con datos de prueba. La validación con la API (POST /mesa/validar) aún no está acordada.</p>

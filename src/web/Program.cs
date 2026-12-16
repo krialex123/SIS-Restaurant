@@ -14,6 +14,7 @@ AdaptadoresWeb.Agregar(builder.Services, builder.Configuration);
 
 builder.Services.AddScoped<ISesionAlmacen, SesionAlmacenNavegador>();
 builder.Services.AddScoped<CarritoState>();
+builder.Services.AddScoped<RevalidacionCartaState>();
 builder.Services.AddScoped<FiltroCartaState>();
 builder.Services.AddScoped<ToastState>();
 

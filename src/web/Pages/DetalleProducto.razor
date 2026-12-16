@@ -1,5 +1,5 @@
 @page "/producto/{Id:guid}"
-@inject ICatalogoService Catalogo
+@inject RevalidacionCartaState Revalidacion
 @inject CarritoState Carrito
 @inject MesaState Mesa
 @inject ToastState Toast
@@ -107,15 +107,14 @@ else
         _cantidad = 1;
         _aviso = null;
         _observacion = null;
-        try
+        // La consulta revalida también el carrito del panel lateral; si falla, el carrito se conserva bloqueado.
+        if (await Revalidacion.RevalidarAsync(Mesa.Contexto.SucursalId) && Revalidacion.Carta is { } carta)
         {
-            var carta = await Catalogo.ObtenerCartaAsync(Mesa.Contexto.SucursalId);
-            Carrito.Sincronizar(carta);
             // Un plato no publicado en esta sede no se muestra (queda como «no encontrado»).
             _producto = carta.Productos.FirstOrDefault(p => p.Id == Id && p.Publicado);
             _error = null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        else
         {
             _producto = null;
             _error = "No pudimos cargar el producto. Inténtalo de nuevo.";

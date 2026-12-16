@@ -1,7 +1,6 @@
 @page "/carta"
 @implements IDisposable
-@inject ICatalogoService Catalogo
-@inject CarritoState Carrito
+@inject RevalidacionCartaState Revalidacion
 @inject MesaState Mesa
 @inject FiltroCartaState Filtro
 @inject NavigationManager Nav
@@ -26,7 +25,7 @@ else
                 <AvisoQr Estado="EstadoQr.Vencido" Compacto="true" VolverAEscanear="VolverAEscanearAsync" />
             }
 
-            @if (_error is not null)
+            @if (_error is not null && _carta is null)
             {
                 <div class="mensaje-central carta-lista" role="alert">
                     <div class="vacio-ico" aria-hidden="true">📡</div>
@@ -54,9 +53,18 @@ else
                     <FiltroCategorias Categorias="CartaFiltro.Categorias(_carta)" Seleccionada="Filtro.CategoriaId" SeleccionadaChanged="Elegir" />
                 </div>
                 <div class="carta-lista">
-                    @if (!_carta.RestauranteDisponible)
+                    @if (_error is not null)
                     {
-                        <div class="aviso" role="alert">El restaurante no está recibiendo pedidos en este momento.</div>
+                        @* La carta mostrada es la última que se pudo leer: sirve para mirar, no para confirmar. *@
+                        <div class="aviso bloqueo" role="alert">
+                            <b>📡 Sin conexión</b>
+                            <p>@_error</p>
+                            <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="CargarAsync">Reintentar</button></div>
+                        </div>
+                    }
+                    else if (!_carta.RestauranteDisponible)
+                    {
+                        <div class="aviso" role="alert">⛔ El restaurante no está recibiendo pedidos en este momento. Puedes ver la carta, pero no confirmar pedidos.</div>
                     }
 
                     @if (_visibles.Count == 0)
@@ -94,6 +102,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         Mesa.OnChange += Redibujar;
+        Revalidacion.OnChange += AlRevalidar;
         if (Mesa.Contexto is not null)
         {
             await CargarAsync();
@@ -107,17 +116,30 @@ else
             return;
         }
 
-        _error = null;
-        try
+        // La consulta también revalida el carrito. Si falla, el carrito se conserva y no se puede confirmar.
+        await Revalidacion.RevalidarAsync(contexto.SucursalId);
+        Leer();
+    }
+
+    /// <summary>Toma el estado compartido: un «Reintentar» del panel lateral también actualiza la carta.</summary>
+    private void Leer()
+    {
+        if (Mesa.Contexto is not { } contexto || Revalidacion.Estado == EstadoCarta.Consultando)
         {
-            _carta = await Catalogo.ObtenerCartaAsync(contexto.SucursalId);
-            Carrito.Sincronizar(_carta);
-            Filtrar();
+            return;
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
-        {
-            _error = "No pudimos cargar la carta. Revisa tu conexión e inténtalo de nuevo.";
-        }
+
+        _carta = Revalidacion.CartaDe(contexto.SucursalId);
+        _error = Revalidacion.Estado == EstadoCarta.SinConexion
+            ? "No pudimos cargar la carta. Revisa tu conexión e inténtalo de nuevo."
+            : null;
+        Filtrar();
+    }
+
+    private void AlRevalidar()
+    {
+        Leer();
+        Redibujar();
     }
 
     private void Buscar(ChangeEventArgs e)
@@ -149,5 +171,9 @@ else
 
     private void Redibujar() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Mesa.OnChange -= Redibujar;
+    public void Dispose()
+    {
+        Mesa.OnChange -= Redibujar;
+        Revalidacion.OnChange -= AlRevalidar;
+    }
 }

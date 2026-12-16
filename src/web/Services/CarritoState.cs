@@ -55,8 +55,17 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     public PedidoDemo? UltimoPedido { get; private set; }
 
-    /// <summary>Mesa dueña del carrito (<see cref="ContextoMesa.Clave"/>: sede + mesa). Null en carritos de la Fase 1.</summary>
+    /// <summary>
+    /// Mesa dueña del carrito (<see cref="ContextoMesa.Clave"/>: sede + mesa). Null en carritos de la Fase 1 o en un
+    /// carrito anterior que el usuario todavía no validó para la mesa actual (ver <see cref="PendienteDeValidar"/>).
+    /// </summary>
     public string? MesaClave { get; private set; }
+
+    /// <summary>
+    /// Mesa de la atención actual (último QR válido), aunque todavía no sea dueña del carrito. Sirve para asociar
+    /// el carrito a esa mesa en cuanto queda vacío: un carrito vacío no tiene nada que validar.
+    /// </summary>
+    public string? MesaAtencion { get; private set; }
 
     public int Unidades => _items.Sum(i => i.Cantidad);
 
@@ -67,6 +76,13 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     public bool TieneNoDisponibles => _items.Any(i => !i.Producto.Disponible);
 
     public bool PuedeConfirmar => !Vacio && !TieneNoDisponibles;
+
+    /// <summary>
+    /// True si el carrito tiene productos pero no pertenece a la mesa indicada: por ejemplo, un carrito guardado
+    /// sin contexto de mesa (Fase 1). No se puede confirmar como si fuera de esa atención hasta que el usuario elija
+    /// <see cref="UsarCarritoEnMesa"/> o <see cref="EmpezarCarritoNuevo"/>.
+    /// </summary>
+    public bool PendienteDeValidar(string clave) => !Vacio && MesaClave != clave;
 
     public event Action? OnChange;
 
@@ -95,8 +111,10 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                 }
 
                 MesaClave = guardado.MesaClave;
+                MesaAtencion = guardado.MesaAtencion;
 
-                if (MediosPago.EsValido(guardado.MedioPago))
+                // Un medio guardado que hoy no está habilitado (p. ej. "online" sin pasarela) no se restaura.
+                if (MediosPago.EstaHabilitado(guardado.MedioPago))
                 {
                     MedioPago = guardado.MedioPago;
                 }
@@ -113,6 +131,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
             _items.Clear();
             UltimoPedido = null;
             MesaClave = null;
+            MesaAtencion = null;
         }
 
         OnChange?.Invoke();
@@ -203,12 +222,20 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// <summary>
     /// Asocia el carrito a la mesa validada. Si cambia el local o la mesa, el carrito y la última confirmación
     /// se descartan: la sesión y los precios de otra mesa no se mezclan. Devuelve true si se vació algo.
-    /// Un carrito sin dueño (guardado por la Fase 1) se adopta y luego se resincroniza con la carta.
+    /// Un carrito sin dueño (guardado por la Fase 1) con productos NO se adopta en silencio: se conserva, pero queda
+    /// <see cref="PendienteDeValidar"/> hasta que el usuario elija usarlo en esta mesa o empezar uno nuevo.
+    /// Un carrito sin dueño y vacío se asocia directamente: no hay nada que validar.
     /// </summary>
     public bool AsignarMesa(string clave)
     {
         if (MesaClave == clave)
         {
+            if (MesaAtencion != clave)
+            {
+                MesaAtencion = clave;
+                Notificar();
+            }
+
             return false;
         }
 
@@ -220,14 +247,53 @@ public sealed class CarritoState(ISesionAlmacen almacen)
             vaciado = true;
         }
 
-        MesaClave = clave;
+        MesaAtencion = clave;
+        if (_items.Count == 0)
+        {
+            MesaClave = clave;
+        }
+
         Notificar();
         return vaciado;
     }
 
+    /// <summary>
+    /// El usuario confirma que el carrito anterior (sin mesa) es de esta atención. Solo actúa si estaba pendiente.
+    /// </summary>
+    public bool UsarCarritoEnMesa(string clave)
+    {
+        if (!PendienteDeValidar(clave))
+        {
+            return false;
+        }
+
+        MesaClave = clave;
+        MesaAtencion = clave;
+        Notificar();
+        return true;
+    }
+
+    /// <summary>
+    /// El usuario descarta el carrito anterior (sin mesa) y empieza uno vacío para esta mesa. Solo actúa si estaba pendiente.
+    /// </summary>
+    public bool EmpezarCarritoNuevo(string clave)
+    {
+        if (!PendienteDeValidar(clave))
+        {
+            return false;
+        }
+
+        _items.Clear();
+        MesaClave = clave;
+        MesaAtencion = clave;
+        Notificar();
+        return true;
+    }
+
     public void EstablecerMedioPago(string medioPago)
     {
-        if (MediosPago.EsValido(medioPago) && medioPago != MedioPago)
+        // Sin pasarela habilitada, "online" se rechaza aunque llegue desde la interfaz.
+        if (MediosPago.EstaHabilitado(medioPago) && medioPago != MedioPago)
         {
             MedioPago = medioPago;
             Notificar();
@@ -262,7 +328,9 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// <summary>Confirmación SIMULADA: arma el resumen local y vacía el carrito. No hay llamadas de red.</summary>
     public PedidoDemo? ConfirmarDemo(int? mesaNumero)
     {
-        if (!PuedeConfirmar)
+        // Un carrito anterior todavía no validado para la mesa actual no se confirma como si fuera de esa atención.
+        if (!PuedeConfirmar || !MediosPago.EstaHabilitado(MedioPago)
+            || (MesaAtencion is not null && PendienteDeValidar(MesaAtencion)))
         {
             return null;
         }
@@ -290,7 +358,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         var guardado = new CarritoGuardado(
             _items.Select(i => new LineaGuardada(i.Producto, i.Cantidad, i.Observacion)).ToList(),
             MedioPago,
-            MesaClave);
+            MesaClave,
+            MesaAtencion);
         await almacen.GuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
 
         if (UltimoPedido is null)
@@ -318,6 +387,13 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     private void Notificar()
     {
+        // Un carrito que queda vacío pasa a ser de la mesa de la atención actual: así un carrito anterior que el
+        // usuario vació no vuelve a pedir validación al agregar el primer producto.
+        if (_items.Count == 0 && MesaAtencion is not null)
+        {
+            MesaClave = MesaAtencion;
+        }
+
         OnChange?.Invoke();
         _ = GuardarAsync();
     }
@@ -335,5 +411,5 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     private sealed record LineaGuardada(ProductoDto Producto, int Cantidad, string? Observacion);
 
-    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null);
+    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null, string? MesaAtencion = null);
 }

@@ -249,7 +249,16 @@ textarea:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 4
 }
 
 @media (min-width: 1024px) {
-  .carta-cabecera, .carta > .aviso-qr { grid-column: 1 / -1; }
+  .carta-cabecera, .carta > .aviso-qr, .carta > .mensaje-central { grid-column: 1 / -1; }
   .carta-filtros { position: sticky; top: 84px; }
   .carta-filtros .filtro { position: static; }
 }
+
+/* Revisión PR #31: bloqueos de confirmación y pago en línea deshabilitado */
+.aviso.bloqueo { display: flex; flex-direction: column; gap: 4px; border: 1px solid #FCD34D; }
+.aviso.bloqueo p { margin: 0; }
+.bloqueo-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.bloqueo-acciones .btn { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+.aviso-item.revisando { display: flex; align-items: center; gap: 8px; color: var(--texto-2); font-weight: 600; }
+.pago label.deshabilitado { color: #78716C; cursor: not-allowed; }
+.tag-proximo { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 6px; background: #E7E5E4; color: #44403C; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; }
