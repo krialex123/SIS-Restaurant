@@ -3,6 +3,7 @@
 @inject MesaState Mesa
 @inject CarritoState Carrito
 @inject EstadoIntegracion Integracion
+@inject EnvioPedidoState Envio
 
 <div class="app">
     <header class="cabecera">
@@ -15,6 +16,10 @@
             {
                 <span class="mesa-chip" title="@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2")"><span class="mesa-chip-sede">@mesa.Sede ·</span> Mesa @mesa.Numero.ToString("D2") @if (Integracion.MesaSimulada){<span class="demo">DEMO</span>}</span>
             }
+            @if (Mesa.Contexto is { } actual && (Envio.Pendiente is not null || Envio.PedidosDe(actual.Clave).Count > 0))
+            {
+                <a class="mis-pedidos-enlace" href="pedidos" aria-label="Mis pedidos" title="Mis pedidos">📋</a>
+            }
             <a class="carrito-enlace" href="carrito" aria-label="Ver carrito">
                 <span aria-hidden="true">🛒</span>
                 <BadgeCarrito />
@@ -25,11 +30,11 @@
     <div class="banner-demo" role="note">
         @if (Integracion.TodoSimulado)
         {
-            <span><strong>Modo simulación:</strong> carta y QR de prueba. No se registra ningún pedido ni pago.</span>
+            <span><strong>Modo simulación:</strong> carta, QR y pedidos de prueba. Los pedidos no llegan a caja y no hay pagos reales.</span>
         }
         else
         {
-            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). QR <strong>simulado</strong> (POST /mesa/validar pendiente). No se registra ningún pedido ni pago.</span>
+            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). QR y pedidos <strong>simulados</strong> (POST /mesa/validar y POST /pedidos pendientes). Los pedidos no llegan a caja y no hay pagos reales.</span>
         }
     </div>
 
@@ -54,8 +59,10 @@
     {
         Mesa.OnChange += Redibujar;
         Carrito.OnChange += Redibujar;
+        Envio.OnChange += Redibujar;
         await Mesa.InicializarAsync();
         await Carrito.InicializarAsync();
+        await Envio.InicializarAsync();
         if (Mesa.Contexto is { } mesa)
         {
             // Tras recargar: si el carrito guardado es de otra mesa o local, se descarta.
@@ -71,5 +78,6 @@
     {
         Mesa.OnChange -= Redibujar;
         Carrito.OnChange -= Redibujar;
+        Envio.OnChange -= Redibujar;
     }
 }

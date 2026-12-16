@@ -1,0 +1,194 @@
+@page "/pedido/{Id:guid}"
+@inherits ComponenteSuscrito
+@implements IAsyncDisposable
+@inject NavigationManager Nav
+@inject ToastState Toast
+@inject IJSRuntime JS
+
+<PageTitle>Mi pedido · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is null)
+{
+    <SinMesa />
+}
+else if (_pedido is null)
+{
+    <div class="pagina-simple">
+        <a class="volver" href="pedidos">← Mis pedidos</a>
+        @if (_estado == EstadoConsulta.NoEncontrado)
+        {
+            <div class="aviso bloqueo" role="alert"><b>No encontramos ese pedido</b><p>Solo puedes ver pedidos enviados desde este navegador en esta mesa.</p></div>
+        }
+        else if (_estado == EstadoConsulta.SinConexion)
+        {
+            <div class="aviso bloqueo" role="alert"><b>📡 Sin conexión</b><p>No pudimos consultar tu pedido. No hace falta volver a pedirlo.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarAsync">Reintentar</button></div></div>
+        }
+        else
+        {
+            <div class="cargando" role="status"><span class="spinner" aria-hidden="true"></span> Consultando tu pedido…</div>
+        }
+    </div>
+}
+else
+{
+    var p = _pedido;
+    <div class="pagina-simple pedido-detalle">
+        <a class="volver" href="pedidos">← Mis pedidos</a>
+        <h1>Mi pedido</h1>
+        <div class="cod">@p.Numero</div>
+
+        <div class="resumen">
+            <div class="resumen-fila"><span>Hora</span><b>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</b></div>
+            <div class="resumen-fila"><span>Mesa</span><b>@p.Sede · Mesa @p.MesaNumero.ToString("D2")</b></div>
+            <div class="resumen-fila"><span>Importe validado</span><b class="num">@Moneda.Formato(p.Total)</b></div>
+            <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</b></div>
+            <div class="resumen-fila"><span>Estado</span><b class="estado-chip estado-@p.Estado.ToString().ToLowerInvariant()">@TextosPedido.Estado(p.Estado)</b></div>
+        </div>
+
+        @if (p.Estado == EstadoPedido.Rechazado)
+        {
+            <div class="aviso bloqueo rechazo" role="alert">
+                <b>❌ Caja rechazó tu pedido</b>
+                <p>Motivo: @(p.MotivoRechazo ?? "sin detalle")</p>
+                <p class="help">No se cobrará nada. Puedes editar una copia del carrito; no se envía sola.</p>
+                <div class="bloqueo-acciones">
+                    <button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Editar una copia del carrito</button>
+                </div>
+                @if (!Carrito.Vacio){<p class="help">Tu carrito ya tiene productos: envíalo o vacíalo antes de copiar.</p>}
+            </div>
+        }
+        else
+        {
+            <ol class="linea-tiempo" aria-label="Seguimiento del pedido">
+                @foreach (var paso in TextosPedido.Pasos)
+                {
+                    var hecho = paso <= p.Estado;
+                    <li class="@((hecho ? "hecho" : "") + (paso == p.Estado ? " actual" : ""))"><span aria-hidden="true">@(hecho ? "✔" : "○")</span> @TextosPedido.Estado(paso)@if (paso == p.Estado){<span class="visually-hidden"> (estado actual)</span>}</li>
+                }
+            </ol>
+        }
+
+        <div class="resumen">
+            @foreach (var linea in p.Lineas)
+            {
+                <div class="resumen-fila">
+                    <span>@linea.Cantidad × @linea.Nombre@if (linea.Observacion is not null){<small> · 📝 @linea.Observacion</small>}</span>
+                    <b>@Moneda.Formato(linea.Subtotal)</b>
+                </div>
+            }
+            @if (p.Comentario is not null){<div class="resumen-fila"><span>Comentario</span><span>@p.Comentario</span></div>}
+        </div>
+
+        <p class="help" role="status">
+            @if (_sinConexion){<span>📡 Sin conexión: se muestra el último estado conocido. </span>}
+            @if (p.EsFinal){<span>Seguimiento finalizado. </span>}else{<span>Se actualiza cada @((int)EnvioPedidoState.IntervaloSeguimiento.TotalSeconds) s mientras esta pantalla está abierta. </span>}
+            @if (_actualizado is { } hora){<span>Última consulta: @hora.ToString("HH:mm:ss").</span>}
+        </p>
+
+        <div class="acciones-pedido">
+            @if (!p.EsFinal){<button type="button" class="btn sec" @onclick="ConsultarAsync">Actualizar ahora</button>}
+            @if (p.Estado != EstadoPedido.Rechazado){<button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Volver a pedir</button>}
+            <a class="btn" href="carta">Volver a la carta</a>
+        </div>
+        <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: estados simulados en este navegador. No llegó a caja ni hubo pago real.</div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private PedidoDto? _pedido;
+    private EstadoConsulta? _estado;
+    private bool _sinConexion;
+    private bool _copiando;
+    private DateTime? _actualizado;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _cts?.Cancel();
+        _pedido = null;
+        _estado = null;
+        await ConsultarAsync();
+        _cts = new CancellationTokenSource();
+        _ = SeguirAsync(_cts.Token);
+    }
+
+    private async Task ConsultarAsync()
+    {
+        var r = await Envio.ConsultarAsync(Id);
+        _estado = r.Estado;
+        _sinConexion = r.Estado == EstadoConsulta.SinConexion;
+        if (r.Pedido is not null)
+        {
+            _pedido = r.Pedido;
+            _actualizado = DateTime.Now;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Consulta cada 10 s con la pantalla visible; se detiene al finalizar el pedido o al salir.</summary>
+    private async Task SeguirAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _estado != EstadoConsulta.NoEncontrado && _pedido is not { EsFinal: true })
+        {
+            try
+            {
+                await Task.Delay(EnvioPedidoState.IntervaloSeguimiento, ct);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+
+            if (await PantallaVisibleAsync())
+            {
+                await InvokeAsync(ConsultarAsync);
+            }
+        }
+    }
+
+    private async Task<bool> PantallaVisibleAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>("sisWeb.visible");
+        }
+        catch (JSException)
+        {
+            return true;
+        }
+    }
+
+    private async Task CopiarAsync()
+    {
+        if (_pedido is null)
+        {
+            return;
+        }
+
+        _copiando = true;
+        var r = await Envio.CopiarAlCarritoAsync(_pedido);
+        _copiando = false;
+        if (r is null)
+        {
+            Toast.Mostrar("⚠️ No pudimos revisar la carta. Inténtalo de nuevo.", esError: true);
+            return;
+        }
+
+        Toast.Mostrar(r.Omitidas.Count == 0
+            ? "🧺 Copiamos el pedido al carrito. Revísalo antes de enviar."
+            : $"🧺 Copiamos {r.Agregadas} líneas. No se copiaron: {string.Join("; ", r.Omitidas)}", esError: r.Omitidas.Count > 0);
+        Nav.NavigateTo("carrito");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

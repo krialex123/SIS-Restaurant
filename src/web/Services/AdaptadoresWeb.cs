@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace SisRestaurant.Web.Services;
 
 /// <summary>Qué partes usan datos reales y cuáles simulados. La interfaz lo muestra siempre.</summary>
-public sealed record EstadoIntegracion(bool CatalogoSimulado, bool MesaSimulada)
+public sealed record EstadoIntegracion(bool CatalogoSimulado, bool MesaSimulada, bool PedidosSimulados = true)
 {
     public bool TodoSimulado => CatalogoSimulado && MesaSimulada;
 }
@@ -14,6 +14,8 @@ public sealed record EstadoIntegracion(bool CatalogoSimulado, bool MesaSimulada)
 /// <list type="bullet">
 /// <item>Carta: "Modo": "Api" usa <see cref="CatalogoServiceApi"/> (GET real); cualquier otro valor, el simulado.</item>
 /// <item>Mesa/QR: siempre simulado hasta que se acuerde POST /mesa/validar. No hay adaptador real que activar.</item>
+/// <item>Pedidos (entrega 2): siempre simulados (<see cref="PedidoServiceSimulado"/>) hasta que se acuerden
+/// POST /pedidos y GET /pedidos/{id}. Los casos de cambio de precio solo se simulan con la carta simulada.</item>
 /// </list>
 /// </summary>
 public static class AdaptadoresWeb
@@ -35,7 +37,9 @@ public static class AdaptadoresWeb
         {
             _ = int.TryParse(config["LatenciaSimuladaMs"], out var milisegundos);
             var latencia = TimeSpan.FromMilliseconds(Math.Max(0, milisegundos));
-            services.AddScoped<ICatalogoService>(sp => new CatalogoServiceSimulado(sp.GetRequiredService<HttpClient>(), latencia));
+            services.AddScoped(sp => new AjustesCartaDemo(sp.GetRequiredService<ISesionAlmacen>()));
+            services.AddScoped<ICatalogoService>(sp => new CatalogoServiceSimulado(sp.GetRequiredService<HttpClient>(), latencia,
+                sp.GetRequiredService<AjustesCartaDemo>()));
         }
 
         var duracion = int.TryParse(config["SesionSimuladaMinutos"], out var minutos) && minutos > 0
@@ -44,7 +48,25 @@ public static class AdaptadoresWeb
         services.AddScoped<IMesaService>(sp => new MesaServiceSimulado(sp.GetRequiredService<TimeProvider>(), duracion));
         services.AddScoped(sp => new MesaState(sp.GetRequiredService<ISesionAlmacen>(), sp.GetRequiredService<TimeProvider>()));
 
-        var estado = new EstadoIntegracion(CatalogoSimulado: !catalogoReal, MesaSimulada: true);
+        var paso = int.TryParse(config["PasoEstadoSimuladoSegundos"], out var segundos) && segundos > 0
+            ? TimeSpan.FromSeconds(segundos)
+            : PedidoServiceSimulado.PasoPorDefecto;
+        services.AddScoped<IPedidoService>(sp => new PedidoServiceSimulado(
+            sp.GetRequiredService<ISesionAlmacen>(),
+            sp.GetRequiredService<ICatalogoService>(),
+            sp.GetRequiredService<IMesaService>(),
+            sp.GetRequiredService<TimeProvider>(),
+            paso,
+            catalogoReal ? null : sp.GetRequiredService<AjustesCartaDemo>()));
+        services.AddScoped(sp => new EnvioPedidoState(
+            sp.GetRequiredService<ISesionAlmacen>(),
+            sp.GetRequiredService<IPedidoService>(),
+            sp.GetRequiredService<CarritoState>(),
+            sp.GetRequiredService<MesaState>(),
+            sp.GetRequiredService<RevalidacionCartaState>(),
+            sp.GetRequiredService<TimeProvider>()));
+
+        var estado = new EstadoIntegracion(CatalogoSimulado: !catalogoReal, MesaSimulada: true, PedidosSimulados: true);
         services.AddSingleton(estado);
         return estado;
     }

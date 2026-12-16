@@ -1,0 +1,50 @@
+@page "/pedidos"
+@inherits ComponenteSuscrito
+
+<PageTitle>Mis pedidos · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is not { } mesa)
+{
+    <SinMesa />
+}
+else
+{
+    var propios = Envio.PedidosDe(mesa.Clave);
+    <div class="pagina-simple">
+        <a class="volver" href="carta">← Volver a la carta</a>
+        <h1>Mis pedidos 📋</h1>
+        <p class="help">@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2"). Solo ves los pedidos enviados desde este navegador en esta mesa.</p>
+
+        @if (Envio.Pendiente is not null)
+        {
+            <div class="aviso bloqueo verificando" role="status"><b>⏳ Estamos verificando tu pedido</b><p>Hay un envío sin respuesta.</p><div class="bloqueo-acciones"><a class="btn sec" href="revision">Ver y reintentar</a></div></div>
+        }
+
+        @if (propios.Count == 0)
+        {
+            <div class="vacio">
+                <div class="vacio-ico" aria-hidden="true">🧾</div>
+                <b>Todavía no enviaste pedidos en esta mesa</b>
+                <a class="btn" href="carta">Ver carta</a>
+            </div>
+        }
+        else
+        {
+            <div class="lista-pedidos">
+                @foreach (var p in propios)
+                {
+                    <a class="tarjeta-pedido" href="@($"pedido/{p.Id}")">
+                        <span class="cod-chico">@p.Numero</span>
+                        <span>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</span>
+                        <b>@Moneda.Formato(p.Total)</b>
+                        <span class="help">Ver estado →</span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    protected override async Task OnInitializedAsync() => await Envio.InicializarAsync();
+}

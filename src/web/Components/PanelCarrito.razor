@@ -32,6 +32,10 @@
                             </div>
                             <div class="monto">@Moneda.Formato(item.Subtotal)</div>
                         </div>
+                        @if (item.CambioPrecio)
+                        {
+                            <div class="aviso-item precio-cambio" role="status">Precio actualizado: <s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → <b>@Moneda.Formato(item.Producto.Precio)</b> c/u</div>
+                        }
                         @if (!item.Producto.Disponible)
                         {
                             <div class="aviso-item">Ya no está disponible: quítalo para confirmar.</div>
@@ -49,6 +53,12 @@
                     </div>
                 </div>
             }
+        </div>
+
+        <div class="comentario-general">
+            <label for="comentario-general">Comentario para caja <span class="help">(opcional)</span></label>
+            <textarea id="comentario-general" maxlength="@CarritoState.ComentarioMaximo" placeholder="Ej.: traer dos cubiertos" value="@Carrito.Comentario" @onchange="CambiarComentario"></textarea>
+            <div class="help contador">Hasta @CarritoState.ComentarioMaximo caracteres.</div>
         </div>
 
         <div class="tot"><span>Subtotal (referencial)</span><NumeroAnimado Valor="Carrito.Subtotal" Clase="num" /></div>
@@ -96,7 +106,12 @@
                 <div class="aviso-item" role="alert">@ReglasConfirmacion.Mensaje(motivo)</div>
                 break;
         }
-        <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno)" @onclick="Confirmar">Confirmar pedido DEMO</button>
+        @if (Envio.Pendiente is not null)
+        {
+            <div class="aviso bloqueo verificando" role="status"><b>⏳ Estamos verificando tu pedido</b><p>Hay un envío sin respuesta. Revísalo antes de enviar otro.</p><div class="bloqueo-acciones"><a class="btn sec" href="revision">Ver el envío</a></div></div>
+        }
+        <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Pendiente is not null)" @onclick="Revisar">Revisar pedido →</button>
+        <div class="help">En la revisión final verás la mesa, el total y el pago en caja antes de enviar.</div>
     }
 </section>
 
@@ -158,7 +173,15 @@
         }
     }
 
-    private void Confirmar()
+    private void CambiarComentario(ChangeEventArgs e)
+    {
+        if (!Carrito.EstablecerComentario(e.Value?.ToString()))
+        {
+            Toast.Mostrar($"⚠️ Máximo {CarritoState.ComentarioMaximo} caracteres en el comentario", esError: true);
+        }
+    }
+
+    private void Revisar()
     {
         if (!Mesa.SesionVigente)
         {
@@ -176,9 +199,6 @@
             return;
         }
 
-        if (ReglasConfirmacion.ConfirmarDemo(Carrito, Mesa, Revalidacion) is not null)
-        {
-            Nav.NavigateTo("confirmacion");
-        }
+        Nav.NavigateTo("revision");
     }
 }

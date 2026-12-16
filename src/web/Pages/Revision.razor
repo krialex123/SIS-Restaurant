@@ -1,0 +1,220 @@
+@page "/revision"
+@inherits ComponenteSuscrito
+@inject NavigationManager Nav
+@inject ToastState Toast
+@inject EstadoIntegracion Integracion
+
+<PageTitle>Revisión final · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is not { } mesa)
+{
+    <SinMesa />
+}
+else
+{
+    var motivo = Envio.Evaluar();
+    <div class="pagina-simple revision">
+        <a class="volver" href="carrito">← Volver al carrito</a>
+        <h1>Revisión final 🧾</h1>
+
+        <div class="resumen mesa-revision" aria-label="Mesa">
+            <div class="resumen-fila"><span>Sede</span><b>@mesa.Sede</b></div>
+            <div class="resumen-fila"><span>Salón</span><b>@mesa.Salon</b></div>
+            <div class="resumen-fila"><span>Mesa</span><b>@mesa.Numero.ToString("D2") @if (Integracion.MesaSimulada){<span class="demo">DEMO</span>}</b></div>
+        </div>
+
+        @if (Envio.Pendiente is { } pendiente)
+        {
+            <div class="aviso bloqueo verificando" role="status" aria-live="polite">
+                <b>⏳ Estamos verificando tu pedido</b>
+                <p>@EnvioPedidoState.MensajeVerificando</p>
+                <p class="help">Referencia del envío: <code>@pendiente.ClaveIdempotencia[..8]</code> · @Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
+                <div class="bloqueo-acciones">
+                    <button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="ReintentarAsync">@(Envio.Enviando ? "Verificando…" : "Reintentar ahora")</button>
+                </div>
+            </div>
+        }
+
+        @if (_cambios is { Count: > 0 } cambios)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🔄 La carta cambió antes de registrar tu pedido</b>
+                <ul class="lista-cambios">
+                    @foreach (var c in cambios)
+                    {
+                        <li>@c.Nombre: @(c.Disponible ? "disponible" : "AGOTADO o retirado")@if (c.PrecioNuevo is { } precio){<span> · precio vigente @Moneda.Formato(precio)</span>}</li>
+                    }
+                </ul>
+                <p>No se registró nada y tu carrito se conserva. Revisa y vuelve a confirmar.</p>
+            </div>
+        }
+
+        @if (Carrito.Vacio && Envio.Pendiente is null)
+        {
+            <div class="vacio">
+                <div class="vacio-ico" aria-hidden="true">🛒</div>
+                <b>Tu carrito está vacío</b>
+                <p>Agrega algo rico desde la carta.</p>
+                <a class="btn" href="carta">Ver carta</a>
+            </div>
+        }
+        else if (!Carrito.Vacio)
+        {
+            <div class="resumen">
+                @foreach (var item in Carrito.Items)
+                {
+                    <div class="resumen-fila @(item.Producto.Disponible ? "" : "agotado")">
+                        <span>
+                            @item.Cantidad × @item.Producto.Nombre
+                            @if (!item.Producto.Disponible){<span class="tag">AGOTADO</span>}
+                            @if (item.Observacion is not null){<small> · 📝 @item.Observacion</small>}
+                            @if (item.CambioPrecio)
+                            {
+                                <small class="precio-cambio"><br />Precio anterior <s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → nuevo <b>@Moneda.Formato(item.Producto.Precio)</b> c/u</small>
+                            }
+                        </span>
+                        <b>@Moneda.Formato(item.Subtotal)</b>
+                    </div>
+                }
+                @if (Carrito.Comentario is { } comentario)
+                {
+                    <div class="resumen-fila"><span>Comentario</span><span>@comentario</span></div>
+                }
+                <div class="tot"><span>Total referencial</span><span class="num">@Moneda.Formato(Carrito.Subtotal)</span></div>
+                <div class="resumen-fila"><span>Medio de pago</span><b>💵 @MediosPago.Etiqueta(Carrito.MedioPago)</b></div>
+                <div class="help">El servidor vuelve a calcular el total con los precios vigentes. El pago en línea sigue deshabilitado.</div>
+            </div>
+
+            @switch (motivo)
+            {
+                case MotivoBloqueo.CambiosDePrecioSinConfirmar:
+                    <div class="aviso bloqueo" role="alert">
+                        <b>💲 Cambió el precio de @Carrito.CambiosDePrecio.Count @(Carrito.CambiosDePrecio.Count == 1 ? "plato" : "platos")</b>
+                        <p>@ReglasConfirmacion.Mensaje(motivo)</p>
+                        <div class="bloqueo-acciones">
+                            <button type="button" class="btn sec" @onclick="AceptarPrecios">Acepto los precios nuevos</button>
+                            <a class="btn sec" href="carrito">Editar el carrito</a>
+                        </div>
+                    </div>
+                    break;
+                case MotivoBloqueo.ProductosNoDisponibles:
+                    <div class="aviso bloqueo" role="alert"><b>⛔ Hay platos agotados</b><p>@ReglasConfirmacion.Mensaje(motivo)</p><div class="bloqueo-acciones"><a class="btn sec" href="carrito">Quitar en el carrito</a></div></div>
+                    break;
+                case MotivoBloqueo.SinMesa:
+                case MotivoBloqueo.SesionVencida:
+                    <div class="aviso bloqueo" role="alert"><b>🔒 Sesión de mesa no válida</b><p>@MensajesQr.EnvioBloqueado</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="VolverAEscanearAsync">Volver a escanear</button></div></div>
+                    break;
+                case MotivoBloqueo.SinConexion:
+                    <div class="aviso bloqueo" role="alert"><b>📡 Sin conexión</b><p>@ReglasConfirmacion.Mensaje(motivo)</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="RevalidarAsync">Reintentar</button></div></div>
+                    break;
+                case MotivoBloqueo.CartaSinRevalidar:
+                    <div class="aviso-item revisando" role="status"><span class="spinner" aria-hidden="true"></span> @ReglasConfirmacion.Mensaje(motivo)</div>
+                    break;
+                case MotivoBloqueo.Ninguno:
+                case MotivoBloqueo.EnvioEnVerificacion:
+                    break;
+                default:
+                    <div class="aviso bloqueo" role="alert"><p>@ReglasConfirmacion.Mensaje(motivo)</p><div class="bloqueo-acciones"><a class="btn sec" href="carrito">Ir al carrito</a></div></div>
+                    break;
+            }
+
+            @if (_error is not null)
+            {
+                <div class="aviso bloqueo" role="alert"><b>No se registró el pedido</b><p>@_error</p></div>
+            }
+
+            <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Enviando)" @onclick="ConfirmarAsync">
+                @(Envio.Enviando ? "Enviando…" : "Confirmar y enviar pedido DEMO")
+            </button>
+            <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: el pedido lo registra un servidor simulado en este navegador. No llega a caja y no hay pago real.</div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<CambioProducto>? _cambios;
+
+    private static string Unidades(int n) => n == 1 ? "1 unidad" : $"{n} unidades";
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Envio.InicializarAsync();
+        if (Mesa.Contexto is not { } contexto)
+        {
+            return;
+        }
+
+        // Al recargar con un envío sin respuesta, se verifica solo (misma clave: no duplica).
+        if (Envio.Pendiente is not null)
+        {
+            await ReintentarAsync();
+            return;
+        }
+
+        await Revalidacion.RevalidarAsync(contexto.SucursalId);
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        _error = null;
+        _cambios = null;
+        Manejar(await Envio.ConfirmarAsync());
+    }
+
+    private async Task ReintentarAsync()
+    {
+        _error = null;
+        Manejar(await Envio.ReintentarAsync());
+    }
+
+    private void Manejar(ResultadoConfirmacion r)
+    {
+        switch (r.Estado)
+        {
+            case EstadoConfirmacion.Enviado when r.Pedido is { } pedido:
+                Toast.Mostrar("✅ " + r.Mensaje);
+                Nav.NavigateTo($"pedido/{pedido.Id}");
+                break;
+            case EstadoConfirmacion.Verificando:
+                Toast.Mostrar("⏳ Estamos verificando tu pedido", esError: true);
+                break;
+            case EstadoConfirmacion.CartaCambiada:
+                _cambios = r.Cambios;
+                break;
+            case EstadoConfirmacion.SesionInvalida:
+                _error = r.Mensaje;
+                Mesa.Revisar();
+                break;
+            case EstadoConfirmacion.Rechazado:
+                _error = r.Mensaje;
+                break;
+            case EstadoConfirmacion.Bloqueado when r.Motivo != MotivoBloqueo.Ninguno:
+                Toast.Mostrar("⚠️ " + r.Mensaje, esError: true);
+                break;
+        }
+    }
+
+    private void AceptarPrecios()
+    {
+        if (Carrito.AceptarCambiosDePrecio())
+        {
+            _cambios = null;
+            Toast.Mostrar("✅ Precios aceptados. Revisa el total y confirma.");
+        }
+    }
+
+    private async Task RevalidarAsync()
+    {
+        if (Mesa.Contexto is { } contexto && !await Revalidacion.RevalidarAsync(contexto.SucursalId))
+        {
+            Toast.Mostrar("⚠️ Sigue sin conexión. Inténtalo en un momento.", esError: true);
+        }
+    }
+
+    private async Task VolverAEscanearAsync()
+    {
+        await Mesa.LimpiarAsync();
+        Nav.NavigateTo("");
+    }
+}

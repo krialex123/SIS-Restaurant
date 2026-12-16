@@ -2,6 +2,10 @@
 window.sisWeb = {
   reducirMovimiento: function () {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  },
+  // Entrega 2: el seguimiento del pedido solo consulta con la pestaña visible.
+  visible: function () {
+    return document.visibilityState !== 'hidden';
   }
 };
 

@@ -27,6 +27,12 @@ public sealed class CatalogoServiceApi(HttpClient http) : ICatalogoService
             return guardada.Carta;
         }
 
+        return await ObtenerCartaSinCacheAsync(sucursalId, ct);
+    }
+
+    /// <summary>Siempre consulta la API (antes de enviar un pedido no se usa la caché de 30 s).</summary>
+    public async Task<CartaDto> ObtenerCartaSinCacheAsync(Guid sucursalId, CancellationToken ct = default)
+    {
         var carta = await http.GetFromJsonAsync<CartaDto>(Ruta, ct)
                     ?? throw new InvalidOperationException("La API devolvió una carta vacía.");
         _cache[sucursalId] = (carta, DateTime.UtcNow);

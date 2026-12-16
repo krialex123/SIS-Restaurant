@@ -7,7 +7,8 @@ namespace SisRestaurant.Web.Services;
 /// Adaptador SIMULADO: lee la carta de cada sede desde wwwroot/demo (mismo formato que GET /api/v1/public/carta).
 /// No es una base de datos.
 /// </summary>
-public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia = null) : ICatalogoService
+/// <remarks>Con <see cref="AjustesCartaDemo"/> aplica los cambios de precio o disponibilidad hechos durante la demo.</remarks>
+public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia = null, AjustesCartaDemo? ajustes = null) : ICatalogoService
 {
     /// <summary>Carta de la sede Centro (se conserva la ruta de la Fase 1).</summary>
     public const string RutaDemo = "demo/carta-demo.json";
@@ -20,7 +21,7 @@ public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia 
     {
         if (_cache.TryGetValue(sucursalId, out var guardada))
         {
-            return guardada;
+            return await AjustarAsync(sucursalId, guardada);
         }
 
         var sede = SedesDemo.Buscar(sucursalId)
@@ -34,6 +35,9 @@ public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia 
         var carta = await http.GetFromJsonAsync<CartaDto>(sede.ArchivoCarta, ct)
                     ?? throw new InvalidOperationException("No se pudo leer la carta demo.");
         _cache[sucursalId] = carta;
-        return carta;
+        return await AjustarAsync(sucursalId, carta);
     }
+
+    private async Task<CartaDto> AjustarAsync(Guid sucursalId, CartaDto carta)
+        => ajustes is null ? carta : await ajustes.AplicarAsync(sucursalId, carta);
 }

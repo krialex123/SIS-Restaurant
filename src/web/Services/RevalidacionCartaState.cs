@@ -48,7 +48,14 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
     /// Consulta la carta de la sede y, si sale bien, sincroniza el carrito. Devuelve true si quedó vigente.
     /// Si llega una respuesta de una consulta anterior (por ejemplo, tras cambiar de sede) se ignora.
     /// </summary>
-    public async Task<bool> RevalidarAsync(Guid sucursalId, CancellationToken ct = default)
+    public Task<bool> RevalidarAsync(Guid sucursalId, CancellationToken ct = default)
+        => RevalidarAsync(sucursalId, sinCache: false, ct);
+
+    /// <summary>Igual que <see cref="RevalidarAsync(Guid, CancellationToken)"/>, pero sin caché: se usa antes de enviar.</summary>
+    public Task<bool> RevalidarAntesDeEnviarAsync(Guid sucursalId, CancellationToken ct = default)
+        => RevalidarAsync(sucursalId, sinCache: true, ct);
+
+    private async Task<bool> RevalidarAsync(Guid sucursalId, bool sinCache, CancellationToken ct)
     {
         var intento = ++_intento;
         if (SucursalId != sucursalId)
@@ -62,7 +69,9 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
 
         try
         {
-            var carta = await catalogo.ObtenerCartaAsync(sucursalId, ct);
+            var carta = sinCache
+                ? await catalogo.ObtenerCartaSinCacheAsync(sucursalId, ct)
+                : await catalogo.ObtenerCartaAsync(sucursalId, ct);
             if (intento != _intento)
             {
                 return false;
