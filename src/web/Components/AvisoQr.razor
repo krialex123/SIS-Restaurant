@@ -1,0 +1,37 @@
+@* Error de acceso por QR: explica el problema, bloquea el envío y ofrece volver a escanear. *@
+<section class="aviso-qr @(Compacto ? "compacto" : "")" role="alert">
+    <div class="vacio-ico" aria-hidden="true">@MensajesQr.Icono(Estado)</div>
+    <div class="aviso-qr-texto">
+        @if (Compacto)
+        {
+            <h2>@MensajesQr.Titulo(Estado)</h2>
+        }
+        else
+        {
+            <h1>@MensajesQr.Titulo(Estado)</h1>
+        }
+        <p>@MensajesQr.Detalle(Estado)</p>
+        <p class="aviso-qr-bloqueo">🔒 @MensajesQr.EnvioBloqueado</p>
+        <div class="aviso-qr-acciones">
+            @if (MensajesQr.PermiteReintentar(Estado) && Reintentar.HasDelegate)
+            {
+                <button type="button" class="btn" @onclick="() => Reintentar.InvokeAsync()">Reintentar</button>
+            }
+            <button type="button" class="btn @(MensajesQr.PermiteReintentar(Estado) ? "sec" : "")" @onclick="() => VolverAEscanear.InvokeAsync()">📷 Volver a escanear</button>
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public EstadoQr Estado { get; set; }
+
+    [Parameter]
+    public bool Compacto { get; set; }
+
+    [Parameter]
+    public EventCallback Reintentar { get; set; }
+
+    [Parameter]
+    public EventCallback VolverAEscanear { get; set; }
+}

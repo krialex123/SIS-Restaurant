@@ -1,0 +1,90 @@
+using System.Text.Json;
+using SisRestaurant.Web.Models;
+
+namespace SisRestaurant.Web.Services;
+
+/// <summary>Resultado de la última consulta de la carta de la sede.</summary>
+public enum EstadoCarta
+{
+    /// <summary>Todavía no se consultó la carta en esta sesión de la app.</summary>
+    SinConsultar,
+
+    /// <summary>Consulta en curso.</summary>
+    Consultando,
+
+    /// <summary>La carta se leyó y el carrito se revalidó con ella.</summary>
+    Vigente,
+
+    /// <summary>No se pudo leer la carta (sin conexión, error del servidor o respuesta inválida).</summary>
+    SinConexion,
+}
+
+/// <summary>
+/// Carta vigente de la sede de la mesa, compartida por la carta, el detalle, el panel lateral y la página del carrito.
+/// Cada consulta exitosa revalida el carrito (precio, disponibilidad y publicación). Si la consulta falla, el carrito
+/// se conserva tal cual y la confirmación queda bloqueada hasta que un reintento salga bien.
+/// </summary>
+public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoState carrito)
+{
+    private int _intento;
+
+    public EstadoCarta Estado { get; private set; } = EstadoCarta.SinConsultar;
+
+    /// <summary>Última carta leída de <see cref="SucursalId"/>. Se conserva si un reintento posterior falla.</summary>
+    public CartaDto? Carta { get; private set; }
+
+    /// <summary>Sede de la última consulta.</summary>
+    public Guid? SucursalId { get; private set; }
+
+    public event Action? OnChange;
+
+    /// <summary>La carta de esa sede se revalidó con éxito en la última consulta.</summary>
+    public bool VigentePara(Guid sucursalId) => Estado == EstadoCarta.Vigente && SucursalId == sucursalId && Carta is not null;
+
+    /// <summary>Carta disponible para mostrar (puede ser la última buena aunque el reintento haya fallado).</summary>
+    public CartaDto? CartaDe(Guid sucursalId) => SucursalId == sucursalId ? Carta : null;
+
+    /// <summary>
+    /// Consulta la carta de la sede y, si sale bien, sincroniza el carrito. Devuelve true si quedó vigente.
+    /// Si llega una respuesta de una consulta anterior (por ejemplo, tras cambiar de sede) se ignora.
+    /// </summary>
+    public async Task<bool> RevalidarAsync(Guid sucursalId, CancellationToken ct = default)
+    {
+        var intento = ++_intento;
+        if (SucursalId != sucursalId)
+        {
+            Carta = null;
+        }
+
+        SucursalId = sucursalId;
+        Estado = EstadoCarta.Consultando;
+        OnChange?.Invoke();
+
+        try
+        {
+            var carta = await catalogo.ObtenerCartaAsync(sucursalId, ct);
+            if (intento != _intento)
+            {
+                return false;
+            }
+
+            Carta = carta;
+            carrito.Sincronizar(carta);
+            Estado = EstadoCarta.Vigente;
+            OnChange?.Invoke();
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            if (intento == _intento)
+            {
+                // El carrito NO se toca: se conserva para reintentar cuando vuelva la conexión.
+                Estado = EstadoCarta.SinConexion;
+                OnChange?.Invoke();
+            }
+
+            return false;
+        }
+    }
+}

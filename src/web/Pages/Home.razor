@@ -4,7 +4,7 @@
 
 <PageTitle>SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is null)
+@if (!Mesa.SesionVigente)
 {
     <SinMesa />
 }
@@ -12,7 +12,8 @@
 @code {
     protected override void OnInitialized()
     {
-        if (Mesa.Contexto is not null)
+        // Con sesión vencida no se vuelve a la carta: hay que escanear de nuevo.
+        if (Mesa.SesionVigente)
         {
             Nav.NavigateTo("carta", replace: true);
         }

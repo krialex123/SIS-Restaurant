@@ -56,11 +56,47 @@
         <fieldset class="pago">
             <legend>Medio de pago <span class="demo">DEMO</span></legend>
             <label><input type="radio" name="pago" checked="@(Carrito.MedioPago == MediosPago.Caja)" @onchange="() => Carrito.EstablecerMedioPago(MediosPago.Caja)" /> 💵 En caja</label>
-            <label><input type="radio" name="pago" checked="@(Carrito.MedioPago == MediosPago.Online)" @onchange="() => Carrito.EstablecerMedioPago(MediosPago.Online)" /> 💳 En línea</label>
-            <div class="help">Simulación: no se procesa ningún pago real. El backend valida precios y total.</div>
+            <label class="@(MediosPago.PasarelaOnlineHabilitada ? "" : "deshabilitado")"><input type="radio" name="pago" disabled="@(!MediosPago.PasarelaOnlineHabilitada)" checked="@(Carrito.MedioPago == MediosPago.Online)" @onchange="() => Carrito.EstablecerMedioPago(MediosPago.Online)" /> 💳 En línea @if (!MediosPago.PasarelaOnlineHabilitada){<span class="tag-proximo">Próximamente</span>}</label>
+            <div class="help">Simulación: no se procesa ningún pago real. @(MediosPago.PasarelaOnlineHabilitada ? "" : "El pago en línea estará disponible cuando se habilite la pasarela. ")El backend valida precios y total.</div>
         </fieldset>
 
-        <button type="button" class="btn verde confirmar" disabled="@(!Carrito.PuedeConfirmar)" @onclick="Confirmar">Confirmar pedido DEMO</button>
+        var motivo = ReglasConfirmacion.Evaluar(Carrito, Mesa, Revalidacion);
+        switch (motivo)
+        {
+            case MotivoBloqueo.SinMesa:
+            case MotivoBloqueo.SesionVencida:
+                <div class="aviso-item" role="alert">🔒 @MensajesQr.EnvioBloqueado <button type="button" class="enlace-boton" @onclick="VolverAEscanearAsync">Volver a escanear</button></div>
+                break;
+            case MotivoBloqueo.CarritoPendienteDeValidar:
+                <div class="aviso bloqueo" role="alert">
+                    <b>🧺 Carrito anterior sin mesa</b>
+                    <p>@ReglasConfirmacion.Mensaje(motivo)</p>
+                    <div class="bloqueo-acciones">
+                        <button type="button" class="btn sec" @onclick="UsarCarrito">Usar en esta mesa</button>
+                        <button type="button" class="btn sec" @onclick="EmpezarNuevo">Empezar uno nuevo</button>
+                    </div>
+                </div>
+                break;
+            case MotivoBloqueo.SinConexion:
+                <div class="aviso bloqueo" role="alert">
+                    <b>📡 Sin conexión</b>
+                    <p>@ReglasConfirmacion.Mensaje(motivo)</p>
+                    <div class="bloqueo-acciones">
+                        <button type="button" class="btn sec" @onclick="ReintentarAsync">Reintentar</button>
+                    </div>
+                </div>
+                break;
+            case MotivoBloqueo.RestauranteNoDisponible:
+                <div class="aviso bloqueo" role="alert"><b>⛔ Restaurante no disponible</b><p>@ReglasConfirmacion.Mensaje(motivo)</p></div>
+                break;
+            case MotivoBloqueo.CartaSinRevalidar:
+                <div class="aviso-item revisando" role="status"><span class="spinner" aria-hidden="true"></span> @ReglasConfirmacion.Mensaje(motivo)</div>
+                break;
+            case MotivoBloqueo.MedioPagoNoHabilitado:
+                <div class="aviso-item" role="alert">@ReglasConfirmacion.Mensaje(motivo)</div>
+                break;
+        }
+        <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno)" @onclick="Confirmar">Confirmar pedido DEMO</button>
     }
 </section>
 
@@ -92,9 +128,55 @@
         Carrito.Quitar(item);
     }
 
+    private async Task VolverAEscanearAsync()
+    {
+        await Mesa.LimpiarAsync();
+        Nav.NavigateTo("");
+    }
+
+    private void UsarCarrito()
+    {
+        if (Mesa.Contexto is { } contexto && Carrito.UsarCarritoEnMesa(contexto.Clave))
+        {
+            Toast.Mostrar("✅ Carrito asociado a esta mesa");
+        }
+    }
+
+    private void EmpezarNuevo()
+    {
+        if (Mesa.Contexto is { } contexto && Carrito.EmpezarCarritoNuevo(contexto.Clave))
+        {
+            Toast.Mostrar("🧺 Empezamos un carrito nuevo");
+        }
+    }
+
+    private async Task ReintentarAsync()
+    {
+        if (Mesa.Contexto is { } contexto && !await Revalidacion.RevalidarAsync(contexto.SucursalId))
+        {
+            Toast.Mostrar("⚠️ Sigue sin conexión. Inténtalo en un momento.", esError: true);
+        }
+    }
+
     private void Confirmar()
     {
-        if (Carrito.ConfirmarDemo(Mesa.Contexto?.Numero) is not null)
+        if (!Mesa.SesionVigente)
+        {
+            // La sesión pudo vencer con la pantalla abierta: se revisa en el momento del clic.
+            Toast.Mostrar("⚠️ " + MensajesQr.Titulo(EstadoQr.Vencido), esError: true);
+            Mesa.Revisar();
+            return;
+        }
+
+        // Las reglas se vuelven a evaluar en el momento del clic (restaurante, conexión, carrito anterior, pago).
+        var motivo = ReglasConfirmacion.Evaluar(Carrito, Mesa, Revalidacion);
+        if (motivo != MotivoBloqueo.Ninguno)
+        {
+            Toast.Mostrar("⚠️ " + ReglasConfirmacion.Mensaje(motivo), esError: true);
+            return;
+        }
+
+        if (ReglasConfirmacion.ConfirmarDemo(Carrito, Mesa, Revalidacion) is not null)
         {
             Nav.NavigateTo("confirmacion");
         }

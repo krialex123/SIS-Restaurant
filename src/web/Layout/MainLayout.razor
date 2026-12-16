@@ -2,7 +2,7 @@
 @implements IDisposable
 @inject MesaState Mesa
 @inject CarritoState Carrito
-@inject ICatalogoService Catalogo
+@inject EstadoIntegracion Integracion
 
 <div class="app">
     <header class="cabecera">
@@ -13,7 +13,7 @@
         <div class="cabecera-der">
             @if (Mesa.Contexto is { } mesa)
             {
-                <span class="mesa-chip">Mesa @mesa.Numero.ToString("D2") <span class="demo">DEMO</span></span>
+                <span class="mesa-chip" title="@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2")"><span class="mesa-chip-sede">@mesa.Sede ·</span> Mesa @mesa.Numero.ToString("D2") @if (Integracion.MesaSimulada){<span class="demo">DEMO</span>}</span>
             }
             <a class="carrito-enlace" href="carrito" aria-label="Ver carrito">
                 <span aria-hidden="true">🛒</span>
@@ -23,13 +23,13 @@
     </header>
 
     <div class="banner-demo" role="note">
-        @if (Catalogo.EsSimulado)
+        @if (Integracion.TodoSimulado)
         {
-            <span><strong>Modo simulación:</strong> datos de prueba. No se registra ningún pedido ni pago.</span>
+            <span><strong>Modo simulación:</strong> carta y QR de prueba. No se registra ningún pedido ni pago.</span>
         }
         else
         {
-            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). La confirmación es DEMO: no se registra ningún pedido ni pago.</span>
+            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). QR <strong>simulado</strong> (POST /mesa/validar pendiente). No se registra ningún pedido ni pago.</span>
         }
     </div>
 
@@ -56,6 +56,12 @@
         Carrito.OnChange += Redibujar;
         await Mesa.InicializarAsync();
         await Carrito.InicializarAsync();
+        if (Mesa.Contexto is { } mesa)
+        {
+            // Tras recargar: si el carrito guardado es de otra mesa o local, se descarta.
+            Carrito.AsignarMesa(mesa.Clave);
+        }
+
         _listo = true;
     }
 
