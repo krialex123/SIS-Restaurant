@@ -1,0 +1,22 @@
+name: Compatibilidad MySQL fase 1
+on:
+  pull_request:
+    branches: [main]
+    paths: ['experimentos/mysql/**', '.github/workflows/prueba-mysql-fase1.yml']
+  push:
+    branches: [feature/fase-01-backend]
+    paths: ['experimentos/mysql/**', '.github/workflows/prueba-mysql-fase1.yml']
+permissions:
+  contents: read
+jobs:
+  mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar transacciones y reintentos
+        working-directory: experimentos/mysql
+        run: |
+          export CLAVE_PRUEBA=$(openssl rand -hex 24)
+          trap 'docker compose down' EXIT
+          docker compose run --rm verifica
