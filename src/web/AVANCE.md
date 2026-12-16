@@ -1,4 +1,54 @@
-# AVANCE — Fase 1, Aplicación web (Integrante 3)
+# AVANCE — Aplicación web (Integrante 3)
+
+## Fase 2 · Entrega 1 — Carta y QR
+
+**Rama:** `feature/fase-02-web`, creada desde `main` de `krialex123/SIS-Restaurant` en `c31f9aa` (fusión del PR #30) · **Fecha:** 15/12/2026 (hora de Lima)
+**Estado:** preparada en local, **sin publicar** y sin PR. La guía pide un PR de lectura para esta entrega; queda pendiente de que Pedro lo publique.
+**Alcance:** solo `src/web` y `tests/SisRestaurant.Web.Tests`. No se tocaron contratos compartidos, migraciones, API, POS, Dockerfile ni CI.
+
+### 1. Qué se hizo
+- **Acceso por QR:** `/mesa/{token}` valida el QR y muestra sede, salón y mesa antes de entrar. Sin registro del comensal. La cabecera muestra `Sede · Mesa` y la carta repite los tres datos.
+- **Errores de QR:** inválido, revocado, sesión vencida y sin conexión, cada uno con su mensaje. En todos se borra la mesa de la sesión (no se puede enviar) y se ofrece **Volver a escanear**; sin conexión también ofrece **Reintentar**.
+- **Sesión con vencimiento:** `ContextoMesa.VenceUtc`. Con la sesión vencida la carta se puede mirar, pero el botón de confirmar se deshabilita y se vuelve a comprobar al hacer clic. Un contexto guardado por la Fase 1 (sin sede) obliga a escanear de nuevo.
+- **Sesión y carrito separados por mesa:** el carrito guarda la mesa dueña (sede + mesa). Cambiar de local o de mesa empieza un carrito nuevo y lo avisa; volver a escanear la misma mesa lo conserva.
+- **Carta por sede:** búsqueda por nombre (sin tildes ni mayúsculas) combinada con el filtro de categoría; imagen con ilustración de respaldo si no hay URL o no carga; descripción; precio en S/. Los platos no publicados no aparecen (ni en búsqueda, detalle o carrito); los agotados se ven y no se pueden agregar.
+- **Adaptadores reales y simulados separados:** `Services/Api/CatalogoServiceApi.cs` (el mismo de la Fase 1, ahora con caché por sede) y `Services/Simulado/` (`CatalogoServiceSimulado`, `MesaServiceSimulado`, `SedesDemo`). `AdaptadoresWeb` los elige según `appsettings.json` y publica `EstadoIntegracion`, que la interfaz usa para los avisos.
+- **Datos demo de dos sedes:** Centro (`carta-demo.json`, chaufa S/ 22, Pachamanca no publicada) y Norte (`carta-demo-norte.json`, chaufa S/ 25, Lomo saltado agotado, Picarones no publicados), como el ejemplo de la guía.
+- Se conserva la regla aprobada en la Fase 1: **máximo 20 unidades por línea**, y pasarse se rechaza sin cambiar la cantidad.
+
+### 2. Qué sigue simulado
+| Parte | Por qué |
+|---|---|
+| Validación del QR (`POST /api/v1/public/mesa/validar`) | El endpoint **no existe**. La forma de `ContextoMesa` (sucursal, sede, mesa, salón, número, vencimiento) es una **propuesta**. |
+| Carta por sede | La API de demostración devuelve una sola carta y no recibe la sede. Con `Modo = Api` se muestra esa carta para cualquier sede. |
+| Campo `publicado` | Opcional en la web y por defecto `true`; la API no lo envía. |
+| Confirmación del pedido | Sigue siendo local (`DEMO-0001`). `POST /pedidos` y `GET /pedidos/{id}` son propuestas de la entrega 2. |
+
+### 3. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 14 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **89 correctas**, 0 fallidas (47 en la Fase 1, 42 nuevas) |
+| Recorrido en Chrome headless (390×844 y 1280×800) | 0 problemas: sede/salón/mesa, búsqueda, no publicados, agotados, cambio de sede con carrito nuevo, 4 errores de QR, sesión vencida, volver a escanear, sin scroll horizontal, sin errores de consola |
+
+**No verificado:** Windows, Edge, Firefox, Safari y un celular real; el proyecto WPF se compiló en Linux con `EnableWindowsTargeting`, no se ejecutó. `Modo = Api` se probó con pruebas unitarias (servidor falso), no contra la API en ejecución.
+
+### 4. Para acordar con Alexander
+1. Contrato de `POST /api/v1/public/mesa/validar`: ¿devuelve sucursal, nombre de sede, salón, mesa, número y vencimiento de sesión como `ContextoMesa`? ¿Qué códigos usa para inválido, revocado y vencido (p. ej. 404, 410, 401)?
+2. ¿Cómo recibe `GET /carta` la sede: por la sesión validada (cabecera o token) o por parámetro? Hoy la web no envía nada para no inventar.
+3. ¿La carta incluirá `publicado` o la vista CartaPublicada ya filtra los no publicados?
+4. Duración de la sesión de mesa (la demo usa 2 h) y si puede renovarse.
+5. `VersionCarta`: BIGINT en MySQL frente a `int` en el DTO web (ya señalado en la guía).
+6. CORS para la web o API que sirva la web publicada.
+
+### 5. Siguiente
+Entrega 2 (pedidos): envío con clave de reintento, revisión de precios, consulta del pedido; coordinar con César la recepción en el POS.
+
+---
+
+# Historial — Fase 1
 
 **Rama:** `feature/fase-01-web` (publicada en el fork `enriquezg05-lgtm/SIS-Restaurant`, PR #30 hacia `krialex123/SIS-Restaurant`) · **Fecha:** 15/12/2026 (hora de Lima)
 **Alcance:** días 3 a 5 del plan — prototipo web **simulado**, sin tocar el backend ni el POS.
