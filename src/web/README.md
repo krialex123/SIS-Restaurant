@@ -103,6 +103,25 @@ No hay `MesaServiceApi`: se agregará cuando se acuerde el contrato de `POST /me
 - Datos de `sessionStorage` alterados a mano con cantidades fuera de rango se normalizan al cargar (1 a 20); no es una acción de la persona usuaria.
 - El texto del aviso está en `CarritoState.MensajeCantidadMaxima` para que todas las pantallas digan lo mismo.
 
+## Cuándo se puede confirmar el pedido DEMO
+
+`ReglasConfirmacion.Evaluar` decide si el botón **Confirmar pedido DEMO** está habilitado, y se vuelve a evaluar al hacer clic. Se bloquea, en este orden, si:
+
+| Motivo (`MotivoBloqueo`) | Qué ve la persona |
+|---|---|
+| `SinMesa` / `SesionVencida` | «No se puede enviar ningún pedido hasta validar la mesa» + Volver a escanear |
+| `CarritoVacio` | Carrito vacío |
+| `CarritoPendienteDeValidar` | Carrito anterior sin mesa: **Usar en esta mesa** o **Empezar uno nuevo** |
+| `SinConexion` | No se pudo revisar la carta; el carrito se conserva + **Reintentar** |
+| `CartaSinRevalidar` | «Revisando la carta y los precios…» (consulta en curso) |
+| `RestauranteNoDisponible` | La carta trae `restauranteDisponible: false`; el carrito se conserva |
+| `ProductosNoDisponibles` | Quitar los agotados o no publicados |
+| `MedioPagoNoHabilitado` | Elegir un medio disponible |
+
+- La carta de la sede se consulta con `RevalidacionCartaState` (carta, detalle, panel lateral y `/carrito` comparten el resultado). Cada consulta exitosa resincroniza el carrito; si falla, el carrito no cambia.
+- **Pago en línea:** deshabilitado mientras `MediosPago.PasarelaOnlineHabilitada` sea `false` (no hay pasarela). Se muestra como «Próximamente», no se puede elegir y un valor `"online"` guardado en la sesión no se restaura.
+- **Carrito anterior sin mesa** (p. ej. de la Fase 1): con productos se conserva pero no se asocia a la mesa nueva hasta que la persona lo valide; vacío se asocia directamente. Ver `CarritoState.PendienteDeValidar`, `UsarCarritoEnMesa` y `EmpezarCarritoNuevo`.
+
 ## Configuración (`wwwroot/appsettings.json`)
 
 | Clave | Valor | Efecto |
@@ -127,11 +146,12 @@ Los colores están en variables CSS (`wwwroot/css/tokens.css`). Para probar el r
 dotnet test tests/SisRestaurant.Web.Tests/SisRestaurant.Web.Tests.csproj -c Release
 ```
 
-89 pruebas xUnit:
+120 pruebas xUnit:
 - **QR y sesión** (`MesaTests`): sede, salón y mesa; mesa 5 en dos sedes; inválido, revocado, vencido y sin conexión; vencimiento con reloj simulado; contexto de la Fase 1 o corrupto descartado; textos de error.
 - **Sede y carta** (`SedeCartaTests`, `CartaFiltroTests`): precio distinto por sede, agotado en una sede y disponible en otra, caché por sede, sede desconocida, no publicados ocultos, búsqueda sin tildes, categoría + búsqueda, agotado no se agrega.
-- **Sesión del carrito** (`SesionCarritoTests`): cambiar de sede o de mesa vacía el carrito, la misma mesa lo conserva, persistencia al recargar.
+- **Sesión del carrito** (`SesionCarritoTests`): cambiar de sede o de mesa vacía el carrito, la misma mesa lo conserva, persistencia al recargar, un carrito sin mesa no se adopta en silencio.
 - **Adaptadores** (`AdaptadoresTests`): todo simulado por defecto; `Modo = Api` usa `CatalogoServiceApi` y la mesa sigue simulada.
+- **Revisión del PR #31** (`RevisionPr31Tests`): `CartaDto.Version` long (valor mayor que `int`), restaurante no disponible, fallo de conexión que conserva el carrito, reintento que desbloquea y resincroniza precios, respuesta tardía ignorada, pago en línea deshabilitado y no restaurado, carrito anterior sin mesa pendiente de validar (usar, empezar nuevo, recarga, vaciado, otra mesa).
 - **Carrito, catálogo y moneda** de la Fase 1, con los casos de cantidad máxima (rechazo sin cambiar la cantidad, 20 exactos permitidos, normalización al restaurar).
 
 También se hizo un recorrido en navegador (Chrome headless, 390×844 y 1280×800) con un script fuera del repo; el script, sus resultados y las capturas van en la evidencia de la entrega.
