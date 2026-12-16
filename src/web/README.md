@@ -1,7 +1,7 @@
-# SisRestaurant.Web — Aplicación web (Fase 2 · Entrega 1: carta y QR)
+# SisRestaurant.Web — Aplicación web (Fase 2 · Entrega 2: pedidos)
 
 Blazor WebAssembly (net10.0) para que el cliente entre por el QR de su mesa, vea la carta de **su sede** desde el celular o la PC y arme el carrito.
-La confirmación sigue siendo **de demostración**: no se crea ningún pedido, venta ni pago real. El envío de pedidos, el seguimiento y cocina son de la entrega 2 en adelante.
+Desde la entrega 2 el carrito pasa por una **revisión final**, se **envía** con clave de reintento y se **sigue** en «Mis pedidos». El servidor de pedidos es **simulado dentro del navegador**: no se crea ningún pedido, venta ni pago real y nada llega al POS. Cocina queda para la entrega 4 (opcional).
 
 > **Qué es real y qué es simulado (estado actual)**
 >
@@ -10,7 +10,8 @@ La confirmación sigue siendo **de demostración**: no se crea ningún pedido, v
 > | Carta (`GET /api/v1/public/carta`) | Real **o** simulada | `Modo = Api` usa la API de demostración existente; `Modo = Simulado` (por defecto) usa `wwwroot/demo`. |
 > | Validación del QR (`POST /mesa/validar`) | **Simulada siempre** | El endpoint **no existe** en la API. Es una propuesta pendiente de acordar con Alexander. |
 > | Carta por sede | Simulada | La API de demostración devuelve una sola carta y no recibe la sede. En simulación hay dos sedes (Centro y Norte). |
-> | Pedidos (`POST /pedidos`, `GET /pedidos/{id}`) | No implementado | Propuestas pendientes. La confirmación es local (`DEMO-0001`). |
+> | Pedidos (`POST /pedidos`, `GET /pedidos/{id}`) | **Simulados siempre** | Los endpoints **no existen** en la API ni en `feature/fase-02-backend`. `PedidoServiceSimulado` hace de servidor en el navegador (sessionStorage). |
+> | Sesión de mesa y de comensal | Simuladas | `SesionMesaId` la entrega el QR simulado; `SesionComensalId` la genera el navegador. Son **propuestas** para acordar con Alexander. |
 >
 > La interfaz lo indica siempre: banner superior, etiqueta **DEMO** junto a la mesa y aviso en la pantalla de acceso.
 
@@ -43,8 +44,11 @@ Abrir en el navegador: <http://localhost:5080/mesa/demo-m05> (o <http://localhos
 | `/mesa/{token}` | Valida el QR y muestra **sede, salón y mesa** antes de entrar a la carta. Sin registro del comensal |
 | `/carta` | Carta de la sede: búsqueda por nombre, filtro por categoría, imagen o ilustración de respaldo, descripción, precio en S/ |
 | `/producto/{id}` | Detalle, cantidad y observación para cocina (máx. 140 caracteres). Un plato no publicado en la sede no se encuentra |
-| `/carrito` | Cantidades, quitar, subtotal en S/, medio de pago DEMO |
-| `/confirmacion` | Resultado DEMO con código ficticio `DEMO-0001` |
+| `/carrito` | Cantidades, quitar, comentario general (140), subtotal en S/, medio de pago DEMO y **Revisar pedido** |
+| `/revision` | Revisión final: sede, salón y mesa, detalle, total, pago en caja; precios anterior/nuevo, agotados; **Confirmar y enviar** |
+| `/pedidos` | Mis pedidos de esta mesa (número, hora, importe) y aviso si hay un envío por verificar |
+| `/pedido/{id}` | Número, hora, importe validado, estado del pedido y del pago por separado; seguimiento cada 10 s; rechazo con motivo; volver a pedir |
+| `/confirmacion` | Se conserva por compatibilidad: redirige a `/pedidos` |
 
 En pantallas ≥ 1024 px el carrito aparece como panel lateral; en celular, como barra inferior.
 El carrito y la mesa se conservan al recargar (`sessionStorage`).
@@ -59,6 +63,9 @@ El carrito y la mesa se conservan al recargar (`sessionStorage`).
 | `demo-revocado` | «Este QR ya no está activo» |
 | `demo-vencido` | «Tu sesión de mesa venció» |
 | `demo-sin-conexion` | «No pudimos validar la mesa» (con **Reintentar**) |
+| `demo-envio-incierto` | Sede Centro · mesa 6: el pedido se registra pero la respuesta «se pierde» → «Estamos verificando tu pedido» y reintento sin duplicar |
+| `demo-caja-rechaza` | Sede Centro · mesa 7: caja rechaza el pedido tras un paso, con motivo, y se ofrece editar una copia |
+| `demo-cambia-precio` | Sede Centro · mesa 8: al enviar sube S/ 2.00 el primer plato y se agota el último (si hay dos o más) |
 | cualquier otro | «Código QR no válido» |
 
 Reglas:
@@ -122,6 +129,18 @@ No hay `MesaServiceApi`: se agregará cuando se acuerde el contrato de `POST /me
 - **Pago en línea:** deshabilitado mientras `MediosPago.PasarelaOnlineHabilitada` sea `false` (no hay pasarela). Se muestra como «Próximamente», no se puede elegir y un valor `"online"` guardado en la sesión no se restaura.
 - **Carrito anterior sin mesa** (p. ej. de la Fase 1): con productos se conserva pero no se asocia a la mesa nueva hasta que la persona lo valide; vacío se asocia directamente. Ver `CarritoState.PendienteDeValidar`, `UsarCarritoEnMesa` y `EmpezarCarritoNuevo`.
 
+## Pedidos (entrega 2, simulado)
+
+Flujo: **Carrito → Revisar pedido → Revisión final → Confirmar y enviar → Mi pedido**.
+
+- **Antes de enviar** se aplican las reglas de la entrega 1 (mesa y sesión vigentes, carrito validado para la mesa, restaurante disponible, sin agotados, pago en caja) y, además, se **revalida la carta sin caché**. Si algo falla, el carrito se conserva y no se envía nada.
+- **Cambio de precio:** la revalidación ya no actualiza el precio en silencio. Cada línea recuerda el precio que la persona vio (`ItemCarrito.PrecioAnterior`); la revisión muestra *anterior → nuevo* y pide **Acepto los precios nuevos** antes de confirmar (`MotivoBloqueo.CambiosDePrecioSinConfirmar`). Si el servidor responde que la carta cambió (versión, precio o agotado), no registra nada: la web revalida, marca los cambios y pide confirmar de nuevo sin borrar el resto.
+- **Clave de reintento (Idempotency-Key):** se genera y se guarda en `sessionStorage` **antes** de enviar. Si no llega respuesta (sin red, tiempo agotado), aparece **«Estamos verificando tu pedido»**, se conserva el carrito y **Reintentar** manda la misma clave con el mismo contenido; el servidor devuelve el pedido ya registrado en lugar de crear otro. Al recargar la revisión se reintenta solo. Mientras haya un envío por verificar no se puede iniciar otro (`MotivoBloqueo.EnvioEnVerificacion`). Si el carrito se editó mientras tanto, no se borra al resolverse.
+- **Mis pedidos y seguimiento:** número, hora, importe validado por el servidor, estado del pedido (Enviado, Aceptado, En preparación, Listo, Entregado, Rechazado) y del pago (pendiente en caja, registrado) por separado, con texto además de color. Consulta cada 10 s con la pantalla visible y se detiene al terminar (rechazado, o entregado y cobrado) o al salir. Solo se ven pedidos de la misma mesa, sesión de mesa y comensal.
+- **Rechazo:** se explica el motivo y se ofrece **Editar una copia del carrito**. **Volver a pedir** crea un carrito nuevo con la ronda anterior. Ninguno de los dos envía nada: se revisan precios y disponibilidad y se omiten (avisando) los agotados o las líneas que superarían 20 unidades, sin recortar.
+- **Se mantiene:** máximo 20 unidades por línea sin recortar, observación y comentario de 140 caracteres, pago en línea deshabilitado (el servidor simulado también lo rechaza), carrito antiguo de otra mesa sin adoptar en silencio, `CartaDto.Version` long.
+- Contrato propuesto (`Models/PedidoDtos.cs`): `POST /api/v1/public/pedidos` con cabecera `Idempotency-Key` y cuerpo `{ sesionMesaId, sesionComensalId, versionCarta, medioPago, comentario, lineas: [{ productoId, cantidad, observacion }] }` (sin precios); respuesta con `id, numero, sucursalId, sede, mesaNumero, registradoUtc, moneda, total, medioPago, estado, estadoPago, motivoRechazo, comentario, lineas`. `GET /api/v1/public/pedidos/{id}` con la misma autorización de sesión. **Pendiente de acordar con Alexander**; ver `AVANCE.md`.
+
 ## Configuración (`wwwroot/appsettings.json`)
 
 | Clave | Valor | Efecto |
@@ -131,6 +150,7 @@ No hay `MesaServiceApi`: se agregará cuando se acuerde el contrato de `POST /me
 | `ApiBaseUrl` | `http://localhost:5205` | URL de la API |
 | `LatenciaSimuladaMs` | `600` | Retardo artificial para ver el esqueleto de carga (poner `0` para quitarlo) |
 | `SesionSimuladaMinutos` | `120` | Duración de la sesión de mesa simulada |
+| `PasoEstadoSimuladoSegundos` | `15` | Cada cuánto avanza el estado simulado del pedido (Enviado → Aceptado → En preparación → Listo → Entregado → pago registrado) |
 
 ## Color del POS
 Los colores están en variables CSS (`wwwroot/css/tokens.css`). Para probar el rojo del POS sin tocar código, abre cualquier ruta con `?tema=pos` (por ejemplo `/mesa/demo-m05?tema=pos`).
@@ -146,7 +166,8 @@ Los colores están en variables CSS (`wwwroot/css/tokens.css`). Para probar el r
 dotnet test tests/SisRestaurant.Web.Tests/SisRestaurant.Web.Tests.csproj -c Release
 ```
 
-120 pruebas xUnit:
+158 pruebas xUnit:
+- **Entrega 2** (`EntregaDosTests`, 38 pruebas): envío normal y total recalculado por el servidor; solicitud con sesiones, versión, pago en caja, comentario y sin precios; clave guardada antes de enviar; revalidación sin caché; envío incierto que conserva carrito y clave y cuyo reintento no duplica, también tras recargar; corte antes de llegar; no iniciar otro envío; carrito editado mientras se verifica; misma clave con otro contenido; bloqueos (sin conexión, restaurante no disponible, sesión vencida, contexto sin sesión de mesa, carrito antiguo); reglas del servidor sin recortar (21 unidades, 141 caracteres, pago en línea, QR revocado, otra sesión, agotado); cambio de precio y agotado con aceptación explícita, también tras recargar; estados por tiempo con pago separado; rechazo con motivo y copia sin envío; volver a pedir con agotados y 19 + 5; solo pedidos propios; consulta sin conexión; Mis pedidos tras recargar; comentario general.
 - **QR y sesión** (`MesaTests`): sede, salón y mesa; mesa 5 en dos sedes; inválido, revocado, vencido y sin conexión; vencimiento con reloj simulado; contexto de la Fase 1 o corrupto descartado; textos de error.
 - **Sede y carta** (`SedeCartaTests`, `CartaFiltroTests`): precio distinto por sede, agotado en una sede y disponible en otra, caché por sede, sede desconocida, no publicados ocultos, búsqueda sin tildes, categoría + búsqueda, agotado no se agrega.
 - **Sesión del carrito** (`SesionCarritoTests`): cambiar de sede o de mesa vacía el carrito, la misma mesa lo conserva, persistencia al recargar, un carrito sin mesa no se adopta en silencio.
@@ -159,7 +180,7 @@ También se hizo un recorrido en navegador (Chrome headless, 390×844 y 1280×80
 ## Estructura
 ```
 Models/      DTOs del contrato real (CartaDto, ProductoDto…), ContextoMesa (supuesto) y modelos de la UI
-Services/    Puertos, adaptadores Api/ y Simulado/, estado de mesa/carrito/filtro, reglas de la carta
+Services/    Puertos, adaptadores Api/ y Simulado/ (carta, QR, pedidos), estado de mesa/carrito/filtro/envío, reglas
 Components/  Piezas reutilizables (tarjeta, panel de carrito, aviso de QR, datos de la mesa…)
 Pages/       Una página por ruta
 wwwroot/     index.html, css (tokens, animaciones, app), demo/carta-demo*.json
