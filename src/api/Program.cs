@@ -1,7 +1,14 @@
-
+using Microsoft.EntityFrameworkCore;
+using SisRestaurant.Api.Datos;
 using SisRestaurant.Api.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var central = builder.Configuration.GetConnectionString("Central");
+if (!string.IsNullOrWhiteSpace(central))
+{
+    builder.Services.AddDbContext<CentralDbContext>(opciones => opciones.UseMySQL(central));
+}
 
 // Documentación de la API.
 builder.Services.AddOpenApi();
@@ -10,6 +17,11 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+if (!string.IsNullOrWhiteSpace(central))
+{
+    app.MapMesaEndpoints();
+}
 
 if (app.Environment.IsDevelopment())
 {
