@@ -8,7 +8,7 @@ public sealed class CentralDbContext(DbContextOptions<CentralDbContext> opciones
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var carta = modelBuilder.Entity<ArticuloCarta>();
-        carta.HasNoKey().ToView("CartaPublicada");
+        carta.HasNoKey().ToView("CartaEfectiva");
         carta.Property(x => x.Precio).HasPrecision(18, 2);
         carta.Property(x => x.Disponible).HasColumnType("tinyint(1)");
         carta.Property(x => x.EmpresaId).HasColumnType("char(36)");
