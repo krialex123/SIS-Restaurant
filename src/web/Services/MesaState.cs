@@ -7,12 +7,20 @@ namespace SisRestaurant.Web.Services;
 /// Contexto de la mesa validada (mesa + sesión de atención + comensal), conservado entre pantallas y recargas de la sesión
 /// del navegador. Si el almacenamiento falla, el contexto se conserva en memoria mientras la pestaña siga abierta.
 /// </summary>
-public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null)
+public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null, IAlmacenLocal? almacenLocal = null)
 {
     public const string Clave = "sisweb.mesa";
 
-    /// <summary>Última identidad (sesión de mesa + comensal) por QR escaneado en este navegador.</summary>
+    /// <summary>Última identidad (sesión de mesa + comensal) por QR escaneado en esta pestaña (sessionStorage).</summary>
     public const string ClaveIdentidades = "sisweb.identidades";
+
+    /// <summary>
+    /// Identidad mínima (solo IDs + vencimiento, sin datos sensibles) en localStorage para recuperar al mismo comensal si
+    /// cierra y reabre el navegador mientras la atención sigue abierta. Las entradas vencidas se purgan automáticamente.
+    /// </summary>
+    public const string ClaveIdentidadesLocal = "sisweb.recuperacion.identidades";
+
+    private sealed record IdentidadLocal(Guid SesionMesaId, Guid SesionComensalId, DateTimeOffset VenceUtc);
 
     private readonly Dictionary<string, IdentidadComensal> _identidades = new(StringComparer.Ordinal);
 
@@ -72,6 +80,34 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
             }
         }
 
+        if (almacenLocal is not null)
+        {
+            var (okLocal, localesJson) = await almacenLocal.IntentarLeerAsync(ClaveIdentidadesLocal);
+            if (okLocal && !string.IsNullOrWhiteSpace(localesJson))
+            {
+                try
+                {
+                    var ahora = _reloj.GetUtcNow();
+                    var locales = JsonSerializer.Deserialize<Dictionary<string, IdentidadLocal>>(localesJson) ?? [];
+                    var vigentes = locales.Where(kv => kv.Value.VenceUtc > ahora)
+                        .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                    foreach (var (token, idLocal) in vigentes)
+                    {
+                        _identidades.TryAdd(token, new IdentidadComensal(idLocal.SesionMesaId, idLocal.SesionComensalId));
+                    }
+
+                    if (vigentes.Count != locales.Count)
+                    {
+                        await GuardarIdentidadesLocalesAsync(vigentes);
+                    }
+                }
+                catch (JsonException)
+                {
+                    await almacenLocal.IntentarEliminarAsync(ClaveIdentidadesLocal);
+                }
+            }
+        }
+
         OnChange?.Invoke();
     }
 
@@ -92,8 +128,10 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
         var ok = await almacen.IntentarGuardarAsync(Clave, JsonSerializer.Serialize(contexto));
         if (contexto.Identidad is { } identidad)
         {
-            _identidades[contexto.Token.Trim().ToLowerInvariant()] = identidad;
+            var tokenLimpio = contexto.Token.Trim().ToLowerInvariant();
+            _identidades[tokenLimpio] = identidad;
             ok &= await almacen.IntentarGuardarAsync(ClaveIdentidades, JsonSerializer.Serialize(_identidades));
+            await ActualizarIdentidadLocalAsync(tokenLimpio, identidad, contexto.VenceUtc);
         }
 
         PersistenciaFallida = !ok;
@@ -115,4 +153,47 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
 
     /// <summary>Avisa a la interfaz para que vuelva a evaluar <see cref="SesionVigente"/>.</summary>
     public void Revisar() => OnChange?.Invoke();
+
+    private async Task ActualizarIdentidadLocalAsync(string tokenLimpio, IdentidadComensal identidad, DateTimeOffset venceUtc)
+    {
+        if (almacenLocal is null)
+        {
+            return;
+        }
+
+        var ahora = _reloj.GetUtcNow();
+        Dictionary<string, IdentidadLocal> mapa = [];
+        var (ok, json) = await almacenLocal.IntentarLeerAsync(ClaveIdentidadesLocal);
+        if (ok && !string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                mapa = (JsonSerializer.Deserialize<Dictionary<string, IdentidadLocal>>(json) ?? [])
+                    .Where(kv => kv.Value.VenceUtc > ahora)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            }
+            catch (JsonException)
+            {
+                mapa = [];
+            }
+        }
+
+        if (venceUtc > ahora)
+        {
+            mapa[tokenLimpio] = new IdentidadLocal(identidad.SesionMesaId, identidad.SesionComensalId, venceUtc);
+        }
+        else
+        {
+            mapa.Remove(tokenLimpio);
+        }
+
+        await GuardarIdentidadesLocalesAsync(mapa);
+    }
+
+    private Task GuardarIdentidadesLocalesAsync(Dictionary<string, IdentidadLocal> mapa)
+        => almacenLocal is null
+            ? Task.CompletedTask
+            : mapa.Count == 0
+                ? almacenLocal.IntentarEliminarAsync(ClaveIdentidadesLocal)
+                : almacenLocal.IntentarGuardarAsync(ClaveIdentidadesLocal, JsonSerializer.Serialize(mapa));
 }

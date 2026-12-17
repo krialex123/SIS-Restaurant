@@ -137,3 +137,72 @@ public sealed class SesionAlmacenMemoria : ISesionAlmacen
         return Task.CompletedTask;
     }
 }
+
+/// <summary>
+/// Almacén persistente del navegador (<c>localStorage</c>). Sobrevive al cierre de la pestaña o del navegador.
+/// Se usa únicamente para guardar referencias mínimas con vencimiento (identidad de comensal y referencia corta de envío
+/// incierto) para recuperación tras cerrar el navegador, SIN almacenar datos sensibles ni detalles del carrito.
+/// </summary>
+public interface IAlmacenLocal : ISesionAlmacen;
+
+public sealed class AlmacenLocalNavegador(IJSRuntime js) : IAlmacenLocal
+{
+    public async Task<string?> LeerAsync(string clave)
+    {
+        try
+        {
+            return await js.InvokeAsync<string?>("localStorage.getItem", clave);
+        }
+        catch (JSException ex)
+        {
+            throw new AlmacenSesionException("No se pudo leer el almacenamiento local del navegador.", ex);
+        }
+    }
+
+    public async Task GuardarAsync(string clave, string valor)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.setItem", clave, valor);
+        }
+        catch (JSException ex)
+        {
+            throw new AlmacenSesionException("No se pudo guardar en el almacenamiento local del navegador.", ex);
+        }
+    }
+
+    public async Task EliminarAsync(string clave)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.removeItem", clave);
+        }
+        catch (JSException ex)
+        {
+            throw new AlmacenSesionException("No se pudo eliminar del almacenamiento local del navegador.", ex);
+        }
+    }
+}
+
+public sealed class AlmacenLocalMemoria : IAlmacenLocal
+{
+    private readonly Dictionary<string, string> _datos = [];
+
+    /// <summary>Claves guardadas (para pruebas).</summary>
+    public IReadOnlyCollection<string> Claves => _datos.Keys;
+
+    public Task<string?> LeerAsync(string clave) =>
+        Task.FromResult(_datos.TryGetValue(clave, out var valor) ? valor : null);
+
+    public Task GuardarAsync(string clave, string valor)
+    {
+        _datos[clave] = valor;
+        return Task.CompletedTask;
+    }
+
+    public Task EliminarAsync(string clave)
+    {
+        _datos.Remove(clave);
+        return Task.CompletedTask;
+    }
+}

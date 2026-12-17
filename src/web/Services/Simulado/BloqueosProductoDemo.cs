@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using SisRestaurant.Web.Models;
 
@@ -7,41 +8,64 @@ namespace SisRestaurant.Web.Services;
 /// SIMULADO: bloqueos de productos por sede, como los registraría el personal autorizado desde el POS o cocina (revisión del
 /// PR #32). <see cref="CatalogoServiceSimulado"/> los aplica a la carta (agotado u oculto) y <see cref="PedidoServiceSimulado"/>
 /// rechaza pedidos con platos bloqueados, como haría el backend. Los pedidos ya aceptados NO se modifican.
-/// <para>Se guarda como historial de eventos (bloqueo o habilitación). La versión de la carta sube con cada evento y cuando vence
-/// un bloqueo temporal o de fin de día, para que el cliente detecte el cambio.</para>
-/// <para>La administración real (motivos, duración, permisos e historial) es responsabilidad del backend y del POS.</para>
+/// <para>Segunda revisión del PR #32: el cierre del día operativo ya NO es un horario fijo dentro de la lógica de negocio; se
+/// configura por sucursal mediante <see cref="ConfiguracionDiaOperativo"/> (desde <c>appsettings.json</c> o en <c>/demo</c>),
+/// soportando establecimientos que cierran antes o después de medianoche. Los bloqueos manuales permanecen vigentes incluso
+/// después del cierre del día operativo hasta que el personal los habilite.</para>
+/// <para>La administración real (motivos, duración, horarios por sucursal, permisos e historial) es responsabilidad del backend y del POS.</para>
 /// </summary>
-public sealed class BloqueosProductoDemo(ISesionAlmacen almacen, TimeProvider? reloj = null) : INotificadorDisponibilidad
+public sealed class BloqueosProductoDemo(
+    ISesionAlmacen almacen,
+    TimeProvider? reloj = null,
+    ConfiguracionDiaOperativo? diaOperativo = null) : INotificadorDisponibilidad
 {
     public const string Clave = "sisweb.demo.bloqueos";
-
-    /// <summary>Zona del restaurante (Lima, UTC-5, sin horario de verano).</summary>
-    public static readonly TimeSpan ZonaRestaurante = TimeSpan.FromHours(-5);
-
-    /// <summary>El día operativo termina a las 04:00 hora local (los turnos de noche cierran después de medianoche).</summary>
-    public static readonly TimeSpan CierreDiaOperativo = TimeSpan.FromHours(4);
+    public const string ClaveHorarios = "sisweb.demo.dia-operativo";
 
     public static readonly TimeSpan DuracionTemporalPorDefecto = TimeSpan.FromMinutes(30);
 
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
+    private readonly ConfiguracionDiaOperativo _diaOperativo = diaOperativo ?? new ConfiguracionDiaOperativo();
     private List<Evento> _eventos = [];
     private bool _cargado;
+
+    /// <summary>Zona horaria configurada para calcular el cierre operativo.</summary>
+    public TimeSpan ZonaHoraria => _diaOperativo.ZonaHoraria;
 
     /// <summary>Aviso inmediato (simula un mensaje SignalR/SSE del backend) con la sede afectada.</summary>
     public event Action<Guid>? DisponibilidadCambiada;
 
-    /// <summary>Próximo cierre del día operativo a partir de <paramref name="ahoraUtc"/>.</summary>
-    public static DateTimeOffset FinDelDiaOperativo(DateTimeOffset ahoraUtc)
+    /// <summary>Próximo cierre del día operativo para una sucursal según su configuración.</summary>
+    public async Task<DateTimeOffset> FinDelDiaOperativoAsync(Guid sucursalId, DateTimeOffset? ahoraUtc = null)
     {
-        var local = ahoraUtc.ToOffset(ZonaRestaurante);
-        var cierre = new DateTimeOffset(local.Date, ZonaRestaurante) + CierreDiaOperativo;
-        if (cierre <= local)
-        {
-            cierre = cierre.AddDays(1);
-        }
-
-        return cierre.ToUniversalTime();
+        await CargarAsync();
+        return _diaOperativo.ProximoCierreUtc(sucursalId, ahoraUtc ?? _reloj.GetUtcNow());
     }
+
+    /// <summary>Hora local de cierre configurada para <paramref name="sucursalId"/>.</summary>
+    public async Task<TimeSpan> HoraDeCierreAsync(Guid sucursalId)
+    {
+        await CargarAsync();
+        return _diaOperativo.HoraDeCierre(sucursalId);
+    }
+
+    /// <summary>Configura la hora de cierre del día operativo para una sucursal en la simulación.</summary>
+    public async Task ConfigurarCierreSucursalAsync(Guid sucursalId, TimeSpan horaCierre)
+    {
+        await CargarAsync();
+        _diaOperativo.ConfigurarSucursal(sucursalId, horaCierre);
+        var mapa = _diaOperativo.HorariosPorSucursal.ToDictionary(
+            kv => kv.Key.ToString("D"),
+            kv => TimeOnly.FromTimeSpan(kv.Value).ToString("HH:mm", CultureInfo.InvariantCulture));
+        await almacen.IntentarGuardarAsync(ClaveHorarios, JsonSerializer.Serialize(mapa));
+    }
+
+    /// <summary>Cálculo puro de próximo cierre dado un horario y zona horaria.</summary>
+    public static DateTimeOffset FinDelDiaOperativo(DateTimeOffset ahoraUtc, TimeSpan? horaCierreLocal = null, TimeSpan? zonaHoraria = null)
+        => ConfiguracionDiaOperativo.CalcularProximoCierreUtc(
+            ahoraUtc,
+            horaCierreLocal ?? ConfiguracionDiaOperativo.CierrePorDefectoBase,
+            zonaHoraria ?? ConfiguracionDiaOperativo.ZonaPorDefecto);
 
     public async Task<BloqueoProducto> BloquearAsync(Guid sucursalId, Guid productoId, ModalidadBloqueo modalidad,
         TimeSpan? duracion = null, string? motivoInterno = null)
@@ -51,7 +75,7 @@ public sealed class BloqueosProductoDemo(ISesionAlmacen almacen, TimeProvider? r
         DateTimeOffset? hasta = modalidad switch
         {
             ModalidadBloqueo.Temporal => ahora + (duracion is { } d && d > TimeSpan.Zero ? d : DuracionTemporalPorDefecto),
-            ModalidadBloqueo.HastaFinDelDia => FinDelDiaOperativo(ahora),
+            ModalidadBloqueo.HastaFinDelDia => _diaOperativo.ProximoCierreUtc(sucursalId, ahora),
             _ => null,
         };
         var evento = new Evento(sucursalId, productoId, true, modalidad, ahora, hasta, motivoInterno);
@@ -111,18 +135,37 @@ public sealed class BloqueosProductoDemo(ISesionAlmacen almacen, TimeProvider? r
 
         _cargado = true;
         var (ok, json) = await almacen.IntentarLeerAsync(Clave);
-        if (!ok || string.IsNullOrWhiteSpace(json))
+        if (ok && !string.IsNullOrWhiteSpace(json))
         {
-            return;
+            try
+            {
+                _eventos = JsonSerializer.Deserialize<List<Evento>>(json) ?? [];
+            }
+            catch (JsonException)
+            {
+                _eventos = [];
+            }
         }
 
-        try
+        var (okHorarios, jsonHorarios) = await almacen.IntentarLeerAsync(ClaveHorarios);
+        if (okHorarios && !string.IsNullOrWhiteSpace(jsonHorarios))
         {
-            _eventos = JsonSerializer.Deserialize<List<Evento>>(json) ?? [];
-        }
-        catch (JsonException)
-        {
-            _eventos = [];
+            try
+            {
+                var mapa = JsonSerializer.Deserialize<Dictionary<string, string>>(jsonHorarios) ?? [];
+                foreach (var (claveSucursal, valorHora) in mapa)
+                {
+                    if (Guid.TryParse(claveSucursal, out var sucursalId)
+                        && TimeOnly.TryParseExact(valorHora, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var horaSolo))
+                    {
+                        _diaOperativo.ConfigurarSucursal(sucursalId, horaSolo.ToTimeSpan());
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Horarios corruptos: se conservan los de configuración inicial.
+            }
         }
     }
 

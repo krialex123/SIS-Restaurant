@@ -50,3 +50,72 @@ public static class TextosDisponibilidad
         _ => "Ocultar en la carta",
     };
 }
+
+/// <summary>
+/// Configuración del cierre del día operativo por sucursal (segunda revisión del PR #32).
+/// Permite que cada establecimiento defina su propia hora de cierre, incluyendo locales que operan después de medianoche
+/// (p. ej. 02:00, 04:00) o cierran antes de medianoche (p. ej. 23:30). La persistencia definitiva será responsabilidad del backend.
+/// </summary>
+public sealed class ConfiguracionDiaOperativo
+{
+    public static readonly TimeSpan ZonaPorDefecto = TimeSpan.FromHours(-5);
+    public static readonly TimeSpan CierrePorDefectoBase = TimeSpan.FromHours(4);
+
+    private readonly Dictionary<Guid, TimeSpan> _porSucursal = [];
+
+    public ConfiguracionDiaOperativo(
+        TimeSpan? cierrePorDefecto = null,
+        TimeSpan? zonaHoraria = null,
+        IReadOnlyDictionary<Guid, TimeSpan>? cierrePorSucursal = null)
+    {
+        ZonaHoraria = zonaHoraria ?? ZonaPorDefecto;
+        CierrePorDefecto = NormalizarHora(cierrePorDefecto ?? CierrePorDefectoBase);
+        if (cierrePorSucursal is not null)
+        {
+            foreach (var (sucursalId, hora) in cierrePorSucursal)
+            {
+                _porSucursal[sucursalId] = NormalizarHora(hora);
+            }
+        }
+    }
+
+    public TimeSpan ZonaHoraria { get; }
+
+    public TimeSpan CierrePorDefecto { get; }
+
+    public IReadOnlyDictionary<Guid, TimeSpan> HorariosPorSucursal => _porSucursal;
+
+    public TimeSpan HoraDeCierre(Guid sucursalId)
+        => _porSucursal.TryGetValue(sucursalId, out var hora) ? hora : CierrePorDefecto;
+
+    public void ConfigurarSucursal(Guid sucursalId, TimeSpan horaCierre)
+        => _porSucursal[sucursalId] = NormalizarHora(horaCierre);
+
+    /// <summary>Próximo cierre del día operativo de <paramref name="sucursalId"/> a partir de <paramref name="ahoraUtc"/>.</summary>
+    public DateTimeOffset ProximoCierreUtc(Guid sucursalId, DateTimeOffset ahoraUtc)
+        => CalcularProximoCierreUtc(ahoraUtc, HoraDeCierre(sucursalId), ZonaHoraria);
+
+    /// <summary>Calcula el próximo cierre local (antes o después de medianoche) expresado en UTC.</summary>
+    public static DateTimeOffset CalcularProximoCierreUtc(DateTimeOffset ahoraUtc, TimeSpan horaCierreLocal, TimeSpan zonaHoraria)
+    {
+        var hora = NormalizarHora(horaCierreLocal);
+        var local = ahoraUtc.ToOffset(zonaHoraria);
+        var cierre = new DateTimeOffset(local.Date, zonaHoraria) + hora;
+        if (cierre <= local)
+        {
+            cierre = cierre.AddDays(1);
+        }
+
+        return cierre.ToUniversalTime();
+    }
+
+    public static TimeSpan NormalizarHora(TimeSpan hora)
+    {
+        if (hora < TimeSpan.Zero || hora >= TimeSpan.FromHours(24))
+        {
+            throw new ArgumentOutOfRangeException(nameof(hora), "La hora de cierre debe estar entre 00:00 y 23:59.");
+        }
+
+        return hora;
+    }
+}

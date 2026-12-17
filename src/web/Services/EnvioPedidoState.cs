@@ -46,11 +46,34 @@ public enum EstadoConsulta
     Encontrado,
     NoEncontrado,
     SinConexion,
+    SesionInvalida,
 }
 
-public sealed record ResultadoConsultaPedido(EstadoConsulta Estado, PedidoDto? Pedido = null);
+public sealed record ResultadoConsultaPedido(
+    EstadoConsulta Estado,
+    PedidoDto? Pedido = null,
+    EstadoSesionMesa? Sesion = null,
+    string? Mensaje = null);
 
-public sealed record ResultadoListaPedidos(EstadoConsulta Estado, IReadOnlyList<PedidoDto> Pedidos);
+public sealed record ResultadoListaPedidos(
+    EstadoConsulta Estado,
+    IReadOnlyList<PedidoDto> Pedidos,
+    EstadoSesionMesa? Sesion = null,
+    string? Mensaje = null);
+
+/// <summary>
+/// Referencia mínima y NO sensible guardada en localStorage (con vencimiento) mientras un envío está en vuelo.
+/// Si el cliente cierra la pestaña o navegador (perdiendo sessionStorage), al volver a escanear el mismo QR dentro de la
+/// atención vigente se le avisa que revise «Mis pedidos» antes de volver a pedir, evitando duplicados sin guardar datos del carrito.
+/// </summary>
+public sealed record ReferenciaEnvioTrasCierre(
+    string ClaveIdempotencia,
+    string ClaveComensal,
+    string Sede,
+    string Salon,
+    int MesaNumero,
+    DateTimeOffset CreadoUtc,
+    DateTimeOffset VenceUtc);
 
 /// <summary>Envío guardado ANTES de llamar al servidor. Se reutiliza tal cual al reintentar, incluso tras recargar.</summary>
 public sealed record EnvioPendiente(
@@ -88,7 +111,8 @@ public sealed class EnvioPedidoState(
     CarritoState carrito,
     MesaState mesa,
     RevalidacionCartaState carta,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    IAlmacenLocal? almacenLocal = null)
 {
     /// <summary>Clave del envío pendiente de la entrega 2 (una sola para todo el navegador). Se migra al leerla.</summary>
     public const string ClaveEnvio = "sisweb.envio-pendiente";
@@ -97,6 +121,9 @@ public sealed class EnvioPedidoState(
     public const string ClaveIndiceEnvios = "sisweb.envios-pendientes";
 
     public const string ClavePedidos = "sisweb.mis-pedidos";
+
+    /// <summary>Referencias mínimas en localStorage para avisar tras un cierre de pestaña durante un envío incierto.</summary>
+    public const string ClaveReferenciasLocal = "sisweb.recuperacion.envios";
 
     /// <summary>Frecuencia del seguimiento con la pantalla activa.</summary>
     public static readonly TimeSpan IntervaloSeguimiento = TimeSpan.FromSeconds(10);
@@ -114,6 +141,7 @@ public sealed class EnvioPedidoState(
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
     private readonly List<PedidoPropio> _misPedidos = [];
     private readonly Dictionary<string, EnvioPendiente> _pendientes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReferenciaEnvioTrasCierre> _referenciasLocal = new(StringComparer.Ordinal);
     private bool _iniciado;
     private bool _lecturaFallida;
 
@@ -127,6 +155,18 @@ public sealed class EnvioPedidoState(
     public EnvioPendiente? Pendiente => mesa.Contexto is { } c && _pendientes.TryGetValue(c.ClaveComensal, out var p) ? p : null;
 
     /// <summary>Envíos sin respuesta de otra mesa, atención o comensal: se conservan, pero no se reintentan solos.</summary>
+    /// <summary>
+    /// Referencia de un envío incierto cuya pestaña se cerró antes de confirmar el resultado (sessionStorage se perdió, pero
+    /// localStorage conservó solo el código corto y la mesa). Permite avisar sin reenviar a ciegas ni duplicar.
+    /// </summary>
+    public ReferenciaEnvioTrasCierre? AvisoTrasCierre
+        => mesa.Contexto is { TieneSesion: true } actual
+           && !_pendientes.ContainsKey(actual.ClaveComensal)
+           && _referenciasLocal.TryGetValue(actual.ClaveComensal, out var refLocal)
+           && refLocal.VenceUtc > _reloj.GetUtcNow()
+            ? refLocal
+            : null;
+
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
         => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
 
@@ -183,8 +223,24 @@ public sealed class EnvioPedidoState(
             _misPedidos.AddRange(guardados);
         }
 
+        await CargarReferenciasLocalAsync();
         AlmacenNoDisponible = _lecturaFallida;
         OnChange?.Invoke();
+    }
+
+    /// <summary>Oculta el aviso de un envío previo tras cierre de pestaña cuando el cliente ya verificó «Mis pedidos».</summary>
+    public async Task DescartarAvisoTrasCierreAsync()
+    {
+        if (mesa.Contexto is not { TieneSesion: true } actual)
+        {
+            return;
+        }
+
+        if (_referenciasLocal.Remove(actual.ClaveComensal))
+        {
+            await GuardarReferenciasLocalAsync();
+            OnChange?.Invoke();
+        }
     }
 
     /// <summary>Reglas de la revisión final: las de la entrega 1 más envío por verificar y precios cambiados.</summary>
@@ -326,6 +382,10 @@ public sealed class EnvioPedidoState(
                 ? new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado)
                 : new ResultadoConsultaPedido(EstadoConsulta.Encontrado, pedido);
         }
+        catch (SesionPedidoInvalidaException ex)
+        {
+            return new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: ex.Estado, Mensaje: ex.Message);
+        }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
             return new ResultadoConsultaPedido(EstadoConsulta.SinConexion);
@@ -345,6 +405,10 @@ public sealed class EnvioPedidoState(
         {
             var lista = await pedidos.ListarPropiosAsync(contexto, contexto.SesionComensalId!.Value, ct);
             return new ResultadoListaPedidos(lista.Count == 0 ? EstadoConsulta.NoEncontrado : EstadoConsulta.Encontrado, lista);
+        }
+        catch (SesionPedidoInvalidaException ex)
+        {
+            return new ResultadoListaPedidos(EstadoConsulta.SesionInvalida, [], Sesion: ex.Estado, Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
@@ -489,15 +553,81 @@ public sealed class EnvioPedidoState(
             indice.Add(clave);
         }
 
-        return await almacen.GuardarVerificadoAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(indice));
+        var guardado = await almacen.GuardarVerificadoAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(indice));
+        if (guardado && almacenLocal is not null)
+        {
+            _referenciasLocal[envio.Contexto.ClaveComensal] = new ReferenciaEnvioTrasCierre(
+                envio.ClaveIdempotencia,
+                envio.Contexto.ClaveComensal,
+                envio.Contexto.Sede,
+                envio.Contexto.Salon,
+                envio.Contexto.Numero,
+                envio.CreadoUtc,
+                envio.Contexto.VenceUtc);
+            await GuardarReferenciasLocalAsync();
+        }
+
+        return guardado;
     }
 
     private async Task EliminarPendienteAsync(EnvioPendiente envio)
     {
         var ok = await almacen.IntentarEliminarAsync(ClaveEnvioDe(envio.Contexto));
         ok &= await almacen.IntentarGuardarAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(ClavesIndice()));
+        if (_referenciasLocal.Remove(envio.Contexto.ClaveComensal))
+        {
+            await GuardarReferenciasLocalAsync();
+        }
+
         AlmacenNoDisponible |= !ok;
     }
+
+    private async Task CargarReferenciasLocalAsync()
+    {
+        if (almacenLocal is null)
+        {
+            return;
+        }
+
+        var (ok, json) = await almacenLocal.IntentarLeerAsync(ClaveReferenciasLocal);
+        if (!ok || string.IsNullOrWhiteSpace(json))
+        {
+            return;
+        }
+
+        var ahora = _reloj.GetUtcNow();
+        var lista = Deserializar<List<ReferenciaEnvioTrasCierre>>(json);
+        if (lista is null)
+        {
+            await almacenLocal.IntentarEliminarAsync(ClaveReferenciasLocal);
+            return;
+        }
+
+        var purgada = false;
+        foreach (var r in lista)
+        {
+            if (r.VenceUtc > ahora)
+            {
+                _referenciasLocal[r.ClaveComensal] = r;
+            }
+            else
+            {
+                purgada = true;
+            }
+        }
+
+        if (purgada)
+        {
+            await GuardarReferenciasLocalAsync();
+        }
+    }
+
+    private Task GuardarReferenciasLocalAsync()
+        => almacenLocal is null
+            ? Task.CompletedTask
+            : _referenciasLocal.Count == 0
+                ? almacenLocal.IntentarEliminarAsync(ClaveReferenciasLocal)
+                : almacenLocal.IntentarGuardarAsync(ClaveReferenciasLocal, JsonSerializer.Serialize(_referenciasLocal.Values.ToList()));
 
     private List<string> ClavesIndice() => _pendientes.Values.Select(p => ClaveEnvioDe(p.Contexto)).Distinct().ToList();
 

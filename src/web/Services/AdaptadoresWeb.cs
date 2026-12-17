@@ -1,5 +1,7 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SisRestaurant.Web.Models;
 
 namespace SisRestaurant.Web.Services;
 
@@ -40,7 +42,12 @@ public static class AdaptadoresWeb
             _ = int.TryParse(config["LatenciaSimuladaMs"], out var milisegundos);
             var latencia = TimeSpan.FromMilliseconds(Math.Max(0, milisegundos));
             services.AddScoped(sp => new AjustesCartaDemo(sp.GetRequiredService<ISesionAlmacen>()));
-            services.AddScoped(sp => new BloqueosProductoDemo(sp.GetRequiredService<ISesionAlmacen>(), sp.GetRequiredService<TimeProvider>()));
+            var diaOperativo = LeerDiaOperativo(config);
+            services.AddScoped(_ => diaOperativo);
+            services.AddScoped(sp => new BloqueosProductoDemo(
+                sp.GetRequiredService<ISesionAlmacen>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ConfiguracionDiaOperativo>()));
             services.AddScoped<INotificadorDisponibilidad>(sp => sp.GetRequiredService<BloqueosProductoDemo>());
             services.AddScoped<ICatalogoService>(sp => new CatalogoServiceSimulado(sp.GetRequiredService<HttpClient>(), latencia,
                 sp.GetRequiredService<AjustesCartaDemo>(), sp.GetRequiredService<BloqueosProductoDemo>()));
@@ -51,7 +58,10 @@ public static class AdaptadoresWeb
             : MesaServiceSimulado.DuracionPorDefecto;
         services.AddScoped<IMesaService>(sp => new MesaServiceSimulado(sp.GetRequiredService<TimeProvider>(), duracion,
             sp.GetRequiredService<ISesionAlmacen>()));
-        services.AddScoped(sp => new MesaState(sp.GetRequiredService<ISesionAlmacen>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddScoped(sp => new MesaState(
+            sp.GetRequiredService<ISesionAlmacen>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<IAlmacenLocal>()));
 
         var paso = int.TryParse(config["PasoEstadoSimuladoSegundos"], out var segundos) && segundos > 0
             ? TimeSpan.FromSeconds(segundos)
@@ -69,7 +79,8 @@ public static class AdaptadoresWeb
             sp.GetRequiredService<CarritoState>(),
             sp.GetRequiredService<MesaState>(),
             sp.GetRequiredService<RevalidacionCartaState>(),
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<IAlmacenLocal>()));
 
         // Actualización automática de disponibilidad (revisión PR #32): aviso inmediato si hay canal y consulta periódica de respaldo.
         var intervalo = int.TryParse(config["IntervaloDisponibilidadSegundos"], out var segundosDisponibilidad) && segundosDisponibilidad > 0
@@ -85,5 +96,40 @@ public static class AdaptadoresWeb
         var estado = new EstadoIntegracion(CatalogoSimulado: !catalogoReal, MesaSimulada: true, PedidosSimulados: true);
         services.AddSingleton(estado);
         return estado;
+    }
+
+    /// <summary>Lee la configuración de cierre del día operativo (por defecto y por sucursal) desde appsettings.json.</summary>
+    public static ConfiguracionDiaOperativo LeerDiaOperativo(IConfiguration config)
+    {
+        var seccion = config.GetSection("DiaOperativo");
+        var zona = int.TryParse(seccion["ZonaHorariaHoras"], out var horas) && horas is >= -12 and <= 14
+            ? TimeSpan.FromHours(horas)
+            : ConfiguracionDiaOperativo.ZonaPorDefecto;
+        var cierreDefecto = TryLeerHora(seccion["CierrePorDefecto"], out var h)
+            ? h
+            : ConfiguracionDiaOperativo.CierrePorDefectoBase;
+
+        var porSucursal = new Dictionary<Guid, TimeSpan>();
+        foreach (var hijo in seccion.GetSection("CierrePorSucursal").GetChildren())
+        {
+            if (Guid.TryParse(hijo.Key, out var sucursalId) && TryLeerHora(hijo.Value, out var horaSucursal))
+            {
+                porSucursal[sucursalId] = horaSucursal;
+            }
+        }
+
+        return new ConfiguracionDiaOperativo(cierreDefecto, zona, porSucursal);
+    }
+
+    private static bool TryLeerHora(string? texto, out TimeSpan hora)
+    {
+        if (TimeOnly.TryParseExact(texto?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var horaSolo))
+        {
+            hora = horaSolo.ToTimeSpan();
+            return true;
+        }
+
+        hora = default;
+        return false;
     }
 }

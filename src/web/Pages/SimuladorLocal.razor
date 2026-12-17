@@ -44,6 +44,12 @@
             }
             else
             {
+                <div class="sim-form sim-cierre">
+                    <label>Cierre del día operativo (@mesa.Sede)
+                        <input type="time" value="@_horaCierre" @onchange="e => _horaCierre = e.Value?.ToString() ?? _horaCierre" />
+                    </label>
+                    <button type="button" class="btn sec" @onclick="GuardarCierreAsync">Guardar cierre</button>
+                </div>
                 <div class="sim-form">
                     <label>Producto
                         <select @bind="_productoId">
@@ -138,6 +144,7 @@
     private ModalidadBloqueo _modalidad = ModalidadBloqueo.HastaFinDelDia;
     private int _minutos = 30;
     private string? _motivo;
+    private string _horaCierre = "04:00";
     private IReadOnlyList<BloqueoProducto> _vigentes = [];
     private IReadOnlyList<PedidoDto> _pedidosAtencion = [];
     private Dictionary<Guid, Guid?> _comensalDe = [];
@@ -175,6 +182,8 @@
         if (_bloqueos is not null)
         {
             _vigentes = await _bloqueos.VigentesAsync(mesa.SucursalId);
+            var cierre = await _bloqueos.HoraDeCierreAsync(mesa.SucursalId);
+            _horaCierre = TimeOnly.FromTimeSpan(cierre).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (_simuladorPedidos is not null && mesa.SesionMesaId is { } sesion)
@@ -266,6 +275,24 @@
         await _bloqueos.BloquearAsync(mesa.SucursalId, _productoId, _modalidad, TimeSpan.FromMinutes(Math.Clamp(_minutos, 1, 600)), _motivo);
         Toast.Mostrar($"🔒 {NombreProducto(_productoId)}: {TextosDisponibilidad.Etiqueta(_modalidad)}");
         await RefrescarAsync();
+    }
+
+    private async Task GuardarCierreAsync()
+    {
+        if (_bloqueos is null || Mesa.Contexto is not { } mesa)
+        {
+            return;
+        }
+
+        if (!TimeOnly.TryParseExact(_horaCierre?.Trim(), "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var horaSolo))
+        {
+            Toast.Mostrar("⚠️ Ingresa una hora válida (HH:mm).", esError: true);
+            return;
+        }
+
+        await _bloqueos.ConfigurarCierreSucursalAsync(mesa.SucursalId, horaSolo.ToTimeSpan());
+        await RefrescarAsync();
+        Toast.Mostrar($"🕒 Cierre del día operativo de {mesa.Sede} configurado a las {_horaCierre} (DEMO).");
     }
 
     private async Task HabilitarAsync(Guid productoId)

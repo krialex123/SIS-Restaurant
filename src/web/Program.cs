@@ -13,6 +13,7 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 AdaptadoresWeb.Agregar(builder.Services, builder.Configuration);
 
 builder.Services.AddScoped<ISesionAlmacen, SesionAlmacenNavegador>();
+builder.Services.AddScoped<IAlmacenLocal, AlmacenLocalNavegador>();
 builder.Services.AddScoped<CarritoState>();
 builder.Services.AddScoped<RevalidacionCartaState>();
 builder.Services.AddScoped<FiltroCartaState>();

@@ -29,3 +29,12 @@ public interface IPedidoService
     /// </summary>
     Task<IReadOnlyList<PedidoDto>> ListarPropiosAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default);
 }
+
+/// <summary>
+/// El servidor rechazó la consulta o listado porque la sesión de mesa venció, la atención se cerró o el QR fue revocado.
+/// En la API real corresponde a un 401/410; la interfaz pide volver a escanear el QR sin exponer pedidos previos.
+/// </summary>
+public sealed class SesionPedidoInvalidaException(EstadoSesionMesa estado, string mensaje) : Exception(mensaje)
+{
+    public EstadoSesionMesa Estado { get; } = estado;
+}

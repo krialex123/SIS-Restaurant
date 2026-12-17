@@ -48,8 +48,20 @@ public sealed class PedidoServiceSimulado(
         var servidor = await CargarAsync();
         var contenido = JsonSerializer.Serialize(solicitud);
 
-        // 1. Idempotency-Key: un reintento devuelve el pedido ya registrado, sin crear otro. Antes de devolver cualquier dato se
-        //    comprueba que quien pregunta sea la misma mesa, atención y comensal que lo registró.
+        // 1. Sesión vigente PRIMERO (segunda revisión PR #32): incluso para recuperar un pedido por Idempotency-Key, la sesión
+        //    autenticada del solicitante debe estar vigente (no vencida, atención abierta, QR activo y comensal registrado).
+        //    Nunca se devuelven datos a una sesión vencida, cerrada o revocada.
+        var comensalSolicitante = contexto.SesionComensalId ?? solicitud.SesionComensalId;
+        var sesion = contexto.SesionMesaId is null || comensalSolicitante == Guid.Empty
+            ? EstadoSesionMesa.SinSesion
+            : await mesas.VerificarSesionAsync(contexto, comensalSolicitante, ct);
+        if (sesion != EstadoSesionMesa.Vigente)
+        {
+            return new ResultadoEnvioPedido(EstadoEnvio.SesionInvalida, Mensaje: MensajesQr.Sesion(sesion), Sesion: sesion);
+        }
+
+        // 2. Idempotency-Key: con la sesión vigente comprobada, un reintento devuelve el pedido ya registrado, sin crear otro.
+        //    Si la clave pertenece a otra mesa, atención o comensal (o el cuerpo intenta suplantar a otro), se rechaza sin datos.
         if (servidor.Pedidos.FirstOrDefault(x => x.ClaveIdempotencia == claveIdempotencia) is { } previo)
         {
             if (previo.MesaClave != contexto.ClaveMesa || previo.SesionMesaId != contexto.SesionMesaId
@@ -66,14 +78,11 @@ public sealed class PedidoServiceSimulado(
                     Mensaje: "La clave de reintento ya se usó con otro contenido.");
         }
 
-        // 2. Sesión: debe ser la atención vigente de esa mesa (no vencida, QR activo, comensal de esa atención).
-        var sesion = contexto.SesionMesaId is null || solicitud.SesionMesaId != contexto.SesionMesaId
-                     || (contexto.SesionComensalId is { } comensal && comensal != solicitud.SesionComensalId)
-            ? EstadoSesionMesa.SinSesion
-            : await mesas.VerificarSesionAsync(contexto, solicitud.SesionComensalId, ct);
-        if (sesion != EstadoSesionMesa.Vigente)
+        if (solicitud.SesionMesaId != contexto.SesionMesaId
+            || (contexto.SesionComensalId is { } propioNuevo && propioNuevo != solicitud.SesionComensalId))
         {
-            return new ResultadoEnvioPedido(EstadoEnvio.SesionInvalida, Mensaje: MensajesQr.Sesion(sesion), Sesion: sesion);
+            return new ResultadoEnvioPedido(EstadoEnvio.SesionInvalida, Mensaje: MensajesQr.Sesion(EstadoSesionMesa.SinSesion),
+                Sesion: EstadoSesionMesa.SinSesion);
         }
 
         // 3. Reglas del contenido. Nada se recorta: si algo no cumple, se rechaza todo.
@@ -167,6 +176,12 @@ public sealed class PedidoServiceSimulado(
     public async Task<PedidoDto?> ConsultarAsync(ContextoMesa contexto, Guid sesionComensalId, Guid pedidoId,
         CancellationToken ct = default)
     {
+        var sesion = await VerificarAutorizacionConsultaAsync(contexto, sesionComensalId, ct);
+        if (sesion != EstadoSesionMesa.Vigente)
+        {
+            return null;
+        }
+
         var servidor = await CargarAsync();
         var registrado = servidor.Pedidos.FirstOrDefault(x => x.Pedido.Id == pedidoId);
 
@@ -176,11 +191,42 @@ public sealed class PedidoServiceSimulado(
 
     public async Task<IReadOnlyList<PedidoDto>> ListarPropiosAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default)
     {
+        var sesion = await VerificarAutorizacionConsultaAsync(contexto, sesionComensalId, ct);
+        if (sesion != EstadoSesionMesa.Vigente)
+        {
+            return [];
+        }
+
         var servidor = await CargarAsync();
         return servidor.Pedidos.Where(r => EsPropio(r, contexto, sesionComensalId))
             .OrderByDescending(r => r.Pedido.RegistradoUtc)
             .Select(r => Calcular(r, servidor))
             .ToList();
+    }
+
+    /// <summary>
+    /// Valida la vigencia de la sesión antes de devolver pedidos en consultas o listados.
+    /// Si la sesión venció, la atención se cerró o el QR fue revocado, lanza <see cref="SesionPedidoInvalidaException"/>
+    /// para que la interfaz pida volver a escanear el QR sin exponer información. Si simplemente se consultó con un
+    /// comensal ajeno a la atención activa, devuelve <see cref="EstadoSesionMesa.ComensalNoRegistrado"/> (sin filtrar datos).
+    /// </summary>
+    private async Task<EstadoSesionMesa> VerificarAutorizacionConsultaAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct)
+    {
+        var sesion = contexto.SesionMesaId is null || sesionComensalId == Guid.Empty
+            ? EstadoSesionMesa.SinSesion
+            : await mesas.VerificarSesionAsync(contexto, sesionComensalId, ct);
+        if (sesion is EstadoSesionMesa.Vencida or EstadoSesionMesa.AtencionCerrada or EstadoSesionMesa.QrRevocado
+            or EstadoSesionMesa.SinSesion or EstadoSesionMesa.OtraMesa)
+        {
+            throw new SesionPedidoInvalidaException(sesion, MensajesQr.Sesion(sesion));
+        }
+
+        if (sesion == EstadoSesionMesa.ComensalNoRegistrado && contexto.SesionComensalId == sesionComensalId)
+        {
+            throw new SesionPedidoInvalidaException(sesion, MensajesQr.Sesion(sesion));
+        }
+
+        return sesion;
     }
 
     /// <summary>

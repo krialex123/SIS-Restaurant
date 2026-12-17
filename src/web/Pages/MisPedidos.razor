@@ -21,6 +21,15 @@ else
             <div class="aviso bloqueo verificando" role="status"><b>⏳ Estamos verificando tu pedido</b><p>Hay un envío sin respuesta. No lo vuelvas a pedir: se reintenta con la misma referencia.</p><div class="bloqueo-acciones"><a class="btn sec" href="revision">Ver y reintentar</a></div></div>
         }
 
+        @if (Envio.AvisoTrasCierre is { } trasCierre)
+        {
+            <div class="aviso otra-atencion" role="status">
+                <b>🔄 Se cerró la pestaña durante un envío anterior</b>
+                <p>Había un envío pendiente de verificación (referencia <code>@trasCierre.ClaveIdempotencia[..8]</code>). Revisa si ya aparece abajo antes de volver a pedir para evitar duplicados.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo revisé, ocultar aviso</button></div>
+            </div>
+        }
+
         @foreach (var otro in Envio.PendientesDeOtrasAtenciones)
         {
             <div class="aviso otra-atencion" role="note">
@@ -30,7 +39,15 @@ else
             </div>
         }
 
-        @if (_lista is { Count: > 0 } lista)
+        @if (_estado == EstadoConsulta.SesionInvalida)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🔒 Necesitas volver a escanear el QR</b>
+                <p>@(_mensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
+                <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+            </div>
+        }
+        else if (_lista is { Count: > 0 } lista)
         {
             var pendiente = lista.Where(p => p.PendienteDePago).Sum(p => p.Total);
             var pagado = lista.Where(p => p.EstadoPago == EstadoPago.Pagado).Sum(p => p.Total);
@@ -84,6 +101,7 @@ else
 @code {
     private IReadOnlyList<PedidoDto>? _lista;
     private EstadoConsulta? _estado;
+    private string? _mensajeSesion;
 
     protected override async Task OnInitializedAsync()
     {
@@ -95,8 +113,11 @@ else
     {
         var r = await Envio.ListarAsync();
         _estado = r.Estado;
-        _lista = r.Estado == EstadoConsulta.SinConexion ? null : r.Pedidos;
+        _mensajeSesion = r.Mensaje;
+        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida ? null : r.Pedidos;
     }
+
+    private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();
 
     private async Task VerificarOtroAsync(EnvioPendiente envio)
     {

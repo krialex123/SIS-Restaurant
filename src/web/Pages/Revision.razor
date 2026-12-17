@@ -31,6 +31,15 @@ else
             </div>
         }
 
+        @if (Envio.AvisoTrasCierre is { } trasCierre)
+        {
+            <div class="aviso otra-atencion" role="status">
+                <b>🔄 Se cerró la pestaña durante un envío anterior</b>
+                <p>Había un envío pendiente de verificación (referencia <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a confirmar, revisa <a href="pedidos">Mis pedidos</a> para asegurarte de no duplicarlo.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => Envio.DescartarAvisoTrasCierreAsync()">Ya lo revisé, ocultar aviso</button></div>
+            </div>
+        }
+
         @if (Envio.PendientesDeOtrasAtenciones.Count > 0)
         {
             <div class="aviso otra-atencion" role="note">

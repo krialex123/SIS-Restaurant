@@ -15,7 +15,15 @@ else if (_pedido is null)
 {
     <div class="pagina-simple">
         <a class="volver" href="pedidos">← Mis pedidos</a>
-        @if (_estado == EstadoConsulta.NoEncontrado)
+        @if (_estado == EstadoConsulta.SesionInvalida)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🔒 Necesitas volver a escanear el QR</b>
+                <p>@(_mensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
+                <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+            </div>
+        }
+        else if (_estado == EstadoConsulta.NoEncontrado)
         {
             <div class="aviso bloqueo" role="alert"><b>No encontramos ese pedido</b><p>Solo puedes ver pedidos enviados desde este navegador en esta mesa.</p></div>
         }
@@ -104,6 +112,7 @@ else
 
     private PedidoDto? _pedido;
     private EstadoConsulta? _estado;
+    private string? _mensajeSesion;
     private bool _sinConexion;
     private bool _copiando;
     private DateTime? _actualizado;
@@ -123,8 +132,13 @@ else
     {
         var r = await Envio.ConsultarAsync(Id);
         _estado = r.Estado;
+        _mensajeSesion = r.Mensaje;
         _sinConexion = r.Estado == EstadoConsulta.SinConexion;
-        if (r.Pedido is not null)
+        if (r.Estado == EstadoConsulta.SesionInvalida)
+        {
+            _pedido = null;
+        }
+        else if (r.Pedido is not null)
         {
             _pedido = r.Pedido;
             _actualizado = DateTime.Now;
@@ -136,7 +150,7 @@ else
     /// <summary>Consulta cada 10 s con la pantalla visible; se detiene al finalizar el pedido o al salir.</summary>
     private async Task SeguirAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested && _estado != EstadoConsulta.NoEncontrado && _pedido is not { EsFinal: true })
+        while (!ct.IsCancellationRequested && _estado is not EstadoConsulta.NoEncontrado and not EstadoConsulta.SesionInvalida && _pedido is not { EsFinal: true })
         {
             try
             {
