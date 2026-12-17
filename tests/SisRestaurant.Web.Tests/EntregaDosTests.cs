@@ -48,13 +48,21 @@ internal sealed class PedidoServiceEspia(PedidoServiceSimulado servidor, ISesion
 
     public bool ClaveGuardadaAntesDeEnviar { get; private set; }
 
+    /// <summary>Cede el control antes de llegar al servidor (simula la latencia de red para probar clics repetidos).</summary>
+    public bool Ceder { get; set; }
+
     public bool EsSimulado => true;
 
     public async Task<ResultadoEnvioPedido> EnviarAsync(ContextoMesa contexto, SolicitudPedido solicitud, string claveIdempotencia,
         CancellationToken ct = default)
     {
-        ClaveGuardadaAntesDeEnviar = (await almacen.LeerAsync(EnvioPedidoState.ClaveEnvio))?.Contains(claveIdempotencia) == true;
+        ClaveGuardadaAntesDeEnviar = (await almacen.LeerAsync(EnvioPedidoState.ClaveEnvioDe(contexto)))?.Contains(claveIdempotencia) == true;
         Envios.Add((solicitud, claveIdempotencia));
+        if (Ceder)
+        {
+            await Task.Yield();
+        }
+
         if (FallosAntesDeLlegar > 0)
         {
             FallosAntesDeLlegar--;
@@ -68,6 +76,11 @@ internal sealed class PedidoServiceEspia(PedidoServiceSimulado servidor, ISesion
         => ConsultaSinConexion
             ? Task.FromException<PedidoDto?>(new HttpRequestException("Sin conexión (prueba)"))
             : servidor.ConsultarAsync(contexto, sesionComensalId, pedidoId, ct);
+
+    public Task<IReadOnlyList<PedidoDto>> ListarPropiosAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default)
+        => ConsultaSinConexion
+            ? Task.FromException<IReadOnlyList<PedidoDto>>(new HttpRequestException("Sin conexión (prueba)"))
+            : servidor.ListarPropiosAsync(contexto, sesionComensalId, ct);
 }
 
 /// <summary>La app completa en memoria: carta demo real, QR simulado, servidor de pedidos simulado y estado web.</summary>
@@ -128,8 +141,9 @@ internal sealed class EscenarioPedidos
 
     public async Task EscanearAsync(string token)
     {
-        var contexto = (await Mesas.ValidarAsync(token)).Contexto!;
-        Carrito.AsignarMesa(contexto.Clave);
+        // Como PaginaMesa: se envía la identidad anterior para conservar el comensal si sigue en la misma atención.
+        var contexto = (await Mesas.ValidarAsync(token, Mesa.IdentidadPara(token))).Contexto!;
+        Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
         await Mesa.EstablecerAsync(contexto);
     }
 
@@ -205,7 +219,7 @@ public class EnvioPedidoTests
         await e.Envio.ConfirmarAsync();
 
         Assert.True(e.Pedidos.ClaveGuardadaAntesDeEnviar);
-        Assert.Null(await e.Almacen.LeerAsync(EnvioPedidoState.ClaveEnvio)); // resuelto: ya no queda pendiente
+        Assert.Null(await e.Almacen.LeerAsync(EnvioPedidoState.ClaveEnvioDe(e.Contexto))); // resuelto: ya no queda pendiente
     }
 
     [Fact]
@@ -314,7 +328,7 @@ public class EnvioPedidoTests
     {
         var e = await EscenarioPedidos.CrearAsync();
         var p = e.Disponibles[0];
-        var s1 = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, Guid.NewGuid(), e.CartaBase.Version, MediosPago.Caja, null,
+        var s1 = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, e.Contexto.SesionComensalId!.Value, e.CartaBase.Version, MediosPago.Caja, null,
             [new LineaSolicitudPedido(p.Id, 1, null)]);
         var s2 = s1 with { Lineas = [new LineaSolicitudPedido(p.Id, 2, null)] };
 
@@ -414,7 +428,7 @@ public class BloqueosEnvioTests
         var p = e.Disponibles[0];
         var sesion = e.Contexto.SesionMesaId!.Value;
         SolicitudPedido Base(int cantidad = 1, string? obs = null, string? comentario = null, string pago = MediosPago.Caja)
-            => new(sesion, Guid.NewGuid(), e.CartaBase.Version, pago, comentario, [new LineaSolicitudPedido(p.Id, cantidad, obs)]);
+            => new(sesion, e.Contexto.SesionComensalId!.Value, e.CartaBase.Version, pago, comentario, [new LineaSolicitudPedido(p.Id, cantidad, obs)]);
 
         var casos = new[]
         {
@@ -439,7 +453,7 @@ public class BloqueosEnvioTests
     {
         var e = await EscenarioPedidos.CrearAsync();
         var p = e.Disponibles[0];
-        var solicitud = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, Guid.NewGuid(), e.CartaBase.Version, MediosPago.Caja, null,
+        var solicitud = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, e.Contexto.SesionComensalId!.Value, e.CartaBase.Version, MediosPago.Caja, null,
             [new LineaSolicitudPedido(p.Id, 1, null)]);
 
         var revocado = await e.Servidor.EnviarAsync(e.Contexto with { Token = MesaServiceSimulado.TokenRevocado }, solicitud, "a");
@@ -454,7 +468,7 @@ public class BloqueosEnvioTests
     public async Task ServidorRechazaPlatoAgotado_ComoCartaCambiada()
     {
         var e = await EscenarioPedidos.CrearAsync();
-        var solicitud = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, Guid.NewGuid(), e.CartaBase.Version, MediosPago.Caja, null,
+        var solicitud = new SolicitudPedido(e.Contexto.SesionMesaId!.Value, e.Contexto.SesionComensalId!.Value, e.CartaBase.Version, MediosPago.Caja, null,
             [new LineaSolicitudPedido(e.Agotado.Id, 1, null)]);
 
         var r = await e.Servidor.EnviarAsync(e.Contexto, solicitud, "agotado");
@@ -579,6 +593,14 @@ public class SeguimientoPedidoTests
 
         for (var i = 0; i <= 5; i++)
         {
+            if (i == 5)
+            {
+                // Revisión PR #32: el pago ya no se simula por tiempo; lo registra el POS (aquí, pago individual).
+                var cobro = await e.Servidor.RegistrarCobroAsync(new SolicitudCobro(e.Contexto.SucursalId, e.Contexto.MesaId,
+                    e.Contexto.SesionMesaId!.Value, ModalidadPago.Individual, [id], e.Contexto.SesionComensalId), "cobro-1");
+                Assert.Equal(EstadoCobro.Registrado, cobro.Estado);
+            }
+
             var p = (await e.Envio.ConsultarAsync(id)).Pedido!;
             vistos.Add((p.Estado, p.EstadoPago, p.EsFinal));
             e.Reloj.Avanzar(EscenarioPedidos.Paso);

@@ -1,0 +1,960 @@
+using System.Text.Json;
+using SisRestaurant.Web.Models;
+using SisRestaurant.Web.Services;
+using Xunit;
+
+namespace SisRestaurant.Web.Tests;
+
+/// <summary>Almacén del navegador que puede fallar como sessionStorage (modo privado, almacenamiento bloqueado o cuota llena).</summary>
+internal sealed class AlmacenFallible(SesionAlmacenMemoria interno) : ISesionAlmacen
+{
+    public SesionAlmacenMemoria Interno => interno;
+
+    public bool FallarLecturas { get; set; }
+
+    public bool FallarEscrituras { get; set; }
+
+    public Func<string, bool>? FallarLecturaSi { get; set; }
+
+    public Func<string, bool>? FallarEscrituraSi { get; set; }
+
+    public Task<string?> LeerAsync(string clave)
+        => FallarLecturas || FallarLecturaSi?.Invoke(clave) == true
+            ? throw new AlmacenSesionException("SecurityError: sessionStorage no disponible (prueba)")
+            : interno.LeerAsync(clave);
+
+    public Task GuardarAsync(string clave, string valor)
+        => FallarEscrituras || FallarEscrituraSi?.Invoke(clave) == true
+            ? throw new AlmacenSesionException("QuotaExceededError (prueba)")
+            : interno.GuardarAsync(clave, valor);
+
+    public Task EliminarAsync(string clave)
+        => FallarEscrituras || FallarEscrituraSi?.Invoke(clave) == true
+            ? throw new AlmacenSesionException("SecurityError (prueba)")
+            : interno.EliminarAsync(clave);
+}
+
+/// <summary>
+/// El «backend» simulado de un local (QR y sesiones de mesa, carta con bloqueos, pedidos y cobros), compartido por varios
+/// celulares. Cada celular tiene su propio sessionStorage, como en la realidad.
+/// </summary>
+internal sealed class LocalSimulado
+{
+    public static readonly TimeSpan Paso = TimeSpan.FromSeconds(15);
+
+    public LocalSimulado(DateTimeOffset? inicio = null)
+    {
+        // 17/12/2026 15:00 en Lima (UTC-5).
+        Reloj = new RelojFalso(inicio ?? new DateTimeOffset(2026, 12, 17, 20, 0, 0, TimeSpan.Zero));
+        Ajustes = new AjustesCartaDemo(AlmacenServidor);
+        Bloqueos = new BloqueosProductoDemo(AlmacenServidor, Reloj);
+        Catalogo = new CatalogoConmutable(new CatalogoServiceSimulado(Soporte.Cliente(Soporte.ServidorDemo()), null, Ajustes, Bloqueos));
+        Mesas = new MesaServiceSimulado(Reloj, null, AlmacenServidor);
+        Servidor = new PedidoServiceSimulado(AlmacenServidor, Catalogo, Mesas, Reloj, Paso, Ajustes);
+    }
+
+    public SesionAlmacenMemoria AlmacenServidor { get; } = new();
+    public RelojFalso Reloj { get; }
+    public AjustesCartaDemo Ajustes { get; }
+    public BloqueosProductoDemo Bloqueos { get; }
+    public CatalogoConmutable Catalogo { get; }
+    public MesaServiceSimulado Mesas { get; }
+    public PedidoServiceSimulado Servidor { get; }
+
+    public Task<Celular> CelularAsync(string token = "demo-m05") => Celular.CrearAsync(this, token);
+
+    public Task<int> PedidosEnServidorAsync() => Servidor.ContarAsync();
+
+    public Task<ResultadoCobro> CobrarAsync(ContextoMesa contexto, ModalidadPago modalidad, IReadOnlyList<Guid>? pedidos = null,
+        Guid? comensal = null, string? clave = null)
+        => Servidor.RegistrarCobroAsync(new SolicitudCobro(contexto.SucursalId, contexto.MesaId, contexto.SesionMesaId!.Value, modalidad,
+            pedidos ?? [], comensal), clave ?? Guid.NewGuid().ToString());
+
+    public async Task<PedidoDto> PedidoAsync(Celular dueño, Guid id) => (await Servidor.ConsultarAsync(dueño.Contexto,
+        dueño.Contexto.SesionComensalId!.Value, id))!;
+}
+
+/// <summary>Un celular con la web abierta: su propio sessionStorage, carrito, mesa, envío y monitor de disponibilidad.</summary>
+internal sealed class Celular
+{
+    private Celular(LocalSimulado local, AlmacenFallible? almacen)
+    {
+        Local = local;
+        Almacen = almacen ?? new AlmacenFallible(new SesionAlmacenMemoria());
+        Pedidos = new PedidoServiceEspia(local.Servidor, Almacen);
+        Carrito = new CarritoState(Almacen);
+        Mesa = new MesaState(Almacen, local.Reloj);
+        Revalidacion = new RevalidacionCartaState(local.Catalogo, Carrito);
+        Envio = new EnvioPedidoState(Almacen, Pedidos, Carrito, Mesa, Revalidacion, local.Reloj);
+        Monitor = new MonitorDisponibilidad(Revalidacion, Carrito, TimeSpan.FromHours(6), local.Bloqueos, local.Reloj);
+    }
+
+    public LocalSimulado Local { get; }
+    public AlmacenFallible Almacen { get; }
+    public PedidoServiceEspia Pedidos { get; }
+    public CarritoState Carrito { get; }
+    public MesaState Mesa { get; }
+    public RevalidacionCartaState Revalidacion { get; }
+    public EnvioPedidoState Envio { get; }
+    public MonitorDisponibilidad Monitor { get; }
+    public ContextoMesa Contexto => Mesa.Contexto!;
+
+    public static async Task<Celular> CrearAsync(LocalSimulado local, string token)
+    {
+        var celular = new Celular(local, null);
+        await celular.IniciarAsync();
+        await celular.EscanearAsync(token);
+        return celular;
+    }
+
+    /// <summary>Recargar la página (o reabrir la pestaña): mismo sessionStorage, objetos nuevos. Como MainLayout.</summary>
+    public async Task<Celular> RecargarAsync()
+    {
+        var celular = new Celular(Local, Almacen);
+        await celular.IniciarAsync();
+        if (celular.Mesa.Contexto is { } mesa)
+        {
+            celular.Carrito.AsignarMesa(mesa.Clave, mesa.SesionComensalId);
+            await celular.Revalidacion.RevalidarAsync(mesa.SucursalId);
+            celular.Monitor.Iniciar(mesa.SucursalId);
+        }
+
+        return celular;
+    }
+
+    /// <summary>Como PaginaMesa: valida el QR enviando la identidad anterior de esa mesa y asigna el carrito.</summary>
+    public async Task EscanearAsync(string token)
+    {
+        var contexto = (await Local.Mesas.ValidarAsync(token, Mesa.IdentidadPara(token))).Contexto!;
+        Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
+        await Mesa.EstablecerAsync(contexto);
+        await Revalidacion.RevalidarAsync(contexto.SucursalId);
+        Monitor.Iniciar(contexto.SucursalId);
+    }
+
+    public ProductoDto Producto(string nombre) => Revalidacion.Carta!.Productos.First(p => p.Nombre == nombre);
+
+    public void Agregar(string nombre, int cantidad = 1) => Assert.Equal(ResultadoAgregar.Agregado, Carrito.Agregar(Producto(nombre), cantidad));
+
+    public async Task<PedidoDto> PedirAsync(params string[] platos)
+    {
+        foreach (var plato in platos)
+        {
+            Agregar(plato);
+        }
+
+        var r = await Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Enviado, r.Estado);
+        return r.Pedido!;
+    }
+
+    private async Task IniciarAsync()
+    {
+        await Mesa.InicializarAsync();
+        await Carrito.InicializarAsync();
+        await Envio.InicializarAsync();
+    }
+}
+
+/// <summary>Revisión técnica del PR #32 · 1. Sesiones y mesas (escenarios 1 a 7).</summary>
+public class RevisionPr32SesionesTests
+{
+    [Fact]
+    public async Task Escenario01_CuatroComensales_PedidosIndependientesDesdeLaMismaMesa()
+    {
+        var local = new LocalSimulado();
+        var platos = new[] { "Lomo saltado", "Ceviche clásico", "Arroz chaufa", "Chicha morada" };
+        var celulares = new List<Celular>();
+        foreach (var _ in platos)
+        {
+            celulares.Add(await local.CelularAsync("demo-m05"));
+        }
+
+        // Misma atención (SesionMesaId) y un comensal distinto por celular.
+        Assert.Single(celulares.Select(c => c.Contexto.SesionMesaId).Distinct());
+        Assert.Equal(4, celulares.Select(c => c.Contexto.SesionComensalId).Distinct().Count());
+
+        // Cada uno tiene su propio carrito.
+        for (var i = 0; i < 4; i++)
+        {
+            celulares[i].Agregar(platos[i]);
+        }
+
+        Assert.All(celulares, c => Assert.Single(c.Carrito.Items));
+        Assert.Equal(4, celulares.Select(c => c.Carrito.Items[0].Producto.Nombre).Distinct().Count());
+
+        var pedidos = new List<PedidoDto>();
+        foreach (var c in celulares)
+        {
+            var r = await c.Envio.ConfirmarAsync();
+            Assert.Equal(EstadoConfirmacion.Enviado, r.Estado);
+            pedidos.Add(r.Pedido!);
+        }
+
+        Assert.Equal(4, await local.PedidosEnServidorAsync());
+        Assert.Equal(4, (await local.Servidor.PedidosDeAtencionAsync(celulares[0].Contexto.SucursalId, celulares[0].Contexto.MesaId,
+            celulares[0].Contexto.SesionMesaId!.Value)).Count);
+        for (var i = 0; i < 4; i++)
+        {
+            var propios = await celulares[i].Envio.ListarAsync();
+            Assert.Equal(pedidos[i].Id, Assert.Single(propios.Pedidos).Id); // cada uno ve solo el suyo
+            Assert.Equal(platos[i], Assert.Single(pedidos[i].Lineas).Nombre);
+            Assert.Single(celulares[i].Envio.PedidosDe(celulares[i].Contexto.Clave));
+            Assert.Equal(EstadoConsulta.NoEncontrado, (await celulares[i].Envio.ConsultarAsync(pedidos[(i + 1) % 4].Id)).Estado);
+        }
+    }
+
+    [Fact]
+    public async Task Escenario02_UnMismoComensal_RealizaMultiplesPedidosYRondas()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+
+        var ronda1 = await c.PedirAsync("Causa limeña");
+        var ronda2 = await c.PedirAsync("Lomo saltado", "Chicha morada");
+        local.Reloj.Avanzar(LocalSimulado.Paso * 3);
+        var ronda3 = await c.PedirAsync("Suspiro limeño");
+
+        Assert.Equal(3, new[] { ronda1.Id, ronda2.Id, ronda3.Id }.Distinct().Count());
+        Assert.Equal(3, (await c.Envio.ListarAsync()).Pedidos.Count);
+        Assert.Equal(3, c.Envio.PedidosDe(c.Contexto.Clave).Count);
+        Assert.Equal(3, await local.PedidosEnServidorAsync());
+        Assert.True(c.Carrito.Vacio);
+    }
+
+    [Fact]
+    public async Task Escenario03_NuevaAtencion_NoHeredaCarritoHistorialNiEnvios()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var viejo = await c.PedirAsync("Lomo saltado");
+        var anterior = c.Contexto;
+        c.Agregar("Chicha morada"); // carrito a medias
+
+        // El POS cierra la atención (por ejemplo, al cobrar la mesa completa).
+        Assert.Equal(anterior.SesionMesaId, await local.Mesas.CerrarAtencionAsync(anterior.SucursalId, anterior.MesaId));
+        var conSesionCerrada = await c.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.SesionInvalida, conSesionCerrada.Estado);
+        Assert.Contains("atención", conSesionCerrada.Mensaje);
+
+        await c.EscanearAsync("demo-m05"); // nueva atención en la misma mesa
+
+        Assert.Equal(anterior.ClaveMesa, c.Contexto.ClaveMesa);
+        Assert.NotEqual(anterior.SesionMesaId, c.Contexto.SesionMesaId);
+        Assert.NotEqual(anterior.SesionComensalId, c.Contexto.SesionComensalId);
+        Assert.True(c.Carrito.Vacio);
+        Assert.Empty(c.Envio.PedidosDe(c.Contexto.Clave));
+        Assert.Empty((await c.Envio.ListarAsync()).Pedidos);
+        Assert.Null(c.Envio.Pendiente);
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await c.Envio.ConsultarAsync(viejo.Id)).Estado);
+
+        // Otro celular que llega ahora se une a la atención nueva, no a la cerrada.
+        var otro = await local.CelularAsync("demo-m05");
+        Assert.Equal(c.Contexto.SesionMesaId, otro.Contexto.SesionMesaId);
+        Assert.Equal(2, await local.Mesas.NumeroDeAtencionAsync(otro.Contexto));
+    }
+
+    [Fact]
+    public async Task Escenario04_MesasConIgualNumero_EnDiferentesSalones()
+    {
+        var local = new LocalSimulado();
+        var principal = await local.CelularAsync("demo-m05");
+        var terraza = await local.CelularAsync(MesaServiceSimulado.TokenTerrazaCentro);
+
+        Assert.Equal(principal.Contexto.SucursalId, terraza.Contexto.SucursalId);
+        Assert.Equal(principal.Contexto.Numero, terraza.Contexto.Numero);
+        Assert.NotEqual(principal.Contexto.SalonId, terraza.Contexto.SalonId);
+        Assert.NotEqual(principal.Contexto.MesaId, terraza.Contexto.MesaId);
+        Assert.NotEqual(principal.Contexto.ClaveMesa, terraza.Contexto.ClaveMesa);
+        Assert.NotEqual(principal.Contexto.SesionMesaId, terraza.Contexto.SesionMesaId);
+
+        var pedido = await principal.PedirAsync("Lomo saltado");
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await terraza.Envio.ConsultarAsync(pedido.Id)).Estado);
+        Assert.Empty((await terraza.Envio.ListarAsync()).Pedidos);
+
+        // Un celular que pasa del salón principal a la terraza empieza otro carrito.
+        principal.Agregar("Chicha morada");
+        await principal.EscanearAsync(MesaServiceSimulado.TokenTerrazaCentro);
+        Assert.True(principal.Carrito.Vacio);
+    }
+
+    [Fact]
+    public async Task Escenario05_MesasConIgualNumero_EnDiferentesSucursales()
+    {
+        var local = new LocalSimulado();
+        var centro = await local.CelularAsync("demo-m05");
+        var norte = await local.CelularAsync("norte-m05");
+
+        Assert.NotEqual(centro.Contexto.SucursalId, norte.Contexto.SucursalId);
+        Assert.Equal(5, centro.Contexto.Numero);
+        Assert.Equal(5, norte.Contexto.Numero);
+        Assert.NotEqual(centro.Contexto.ClaveMesa, norte.Contexto.ClaveMesa);
+
+        var pedidoCentro = await centro.PedirAsync("Ceviche clásico");
+        var pedidoNorte = await norte.PedirAsync("Ceviche clásico");
+
+        Assert.Equal(28m, pedidoCentro.Total); // cada sede cobra su propio precio
+        Assert.Equal(30m, pedidoNorte.Total);
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await norte.Envio.ConsultarAsync(pedidoCentro.Id)).Estado);
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await centro.Envio.ConsultarAsync(pedidoNorte.Id)).Estado);
+    }
+
+    [Fact]
+    public async Task Escenario06_CambioDeMesaDuranteUnEnvioPendiente_NoReintentaNiMezcla()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado", 2);
+        c.Pedidos.FallosAntesDeLlegar = 1;
+
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        var pendiente = c.Envio.Pendiente!;
+        var claveMesa5 = c.Contexto.ClaveComensal;
+
+        await c.EscanearAsync("demo-m03"); // cambia de mesa con el envío sin confirmar
+
+        Assert.Null(c.Envio.Pendiente); // no bloquea ni se mezcla con la mesa nueva
+        Assert.Equal(pendiente.ClaveIdempotencia, Assert.Single(c.Envio.PendientesDeOtrasAtenciones).ClaveIdempotencia);
+        Assert.True(c.Carrito.Vacio);
+        var enviosAntes = c.Pedidos.Envios.Count;
+        var automatico = await c.Envio.ReintentarAsync(automatico: true, claveComensal: claveMesa5);
+        Assert.Equal(MotivoBloqueo.ContextoCambiado, automatico.Motivo);
+        Assert.Equal(enviosAntes, c.Pedidos.Envios.Count); // no hubo reintento automático
+        Assert.NotNull(await c.Almacen.Interno.LeerAsync(EnvioPedidoState.ClaveEnvioDe(pendiente.Contexto))); // se conserva aparte
+
+        var mesa3 = await c.PedirAsync("Chicha morada");
+        Assert.Equal(3, mesa3.MesaNumero);
+        Assert.Equal("Chicha morada", Assert.Single(mesa3.Lineas).Nombre);
+
+        // Al volver a la mesa 5 (misma atención y comensal) el envío reaparece y se verifica con SU contexto.
+        await c.EscanearAsync("demo-m05");
+        Assert.Equal(pendiente.ClaveIdempotencia, c.Envio.Pendiente!.ClaveIdempotencia);
+        var recuperado = await c.Envio.ReintentarAsync(automatico: true);
+        Assert.Equal(EstadoConfirmacion.Enviado, recuperado.Estado);
+        Assert.Equal(5, recuperado.Pedido!.MesaNumero);
+        Assert.Equal(2, await local.PedidosEnServidorAsync());
+        Assert.Empty(c.Envio.PendientesDeOtrasAtenciones);
+    }
+
+    [Fact]
+    public async Task Escenario07_SesionVencidaOQrRevocado_SeRechazanConMensajeClaro()
+    {
+        var local = new LocalSimulado();
+
+        // QR revocado por el personal.
+        var revocado = await local.CelularAsync("demo-m05");
+        revocado.Agregar("Lomo saltado");
+        await local.Mesas.RevocarQrAsync("demo-m05");
+        var r = await revocado.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.SesionInvalida, r.Estado);
+        Assert.Contains("QR ya no está activo", r.Mensaje);
+        Assert.False(revocado.Carrito.Vacio);
+        Assert.Null(revocado.Envio.Pendiente);
+        Assert.Equal(EstadoQr.Revocado, (await local.Mesas.ValidarAsync("demo-m05")).Estado);
+
+        // Sesión vencida: el celular no envía y el servidor tampoco la acepta.
+        var vencida = await local.CelularAsync("demo-m02");
+        vencida.Agregar("Chicha morada");
+        local.Reloj.Avanzar(TimeSpan.FromHours(3));
+        Assert.Equal(MotivoBloqueo.SesionVencida, (await vencida.Envio.ConfirmarAsync()).Motivo);
+        var directo = await local.Servidor.EnviarAsync(vencida.Contexto,
+            new SolicitudPedido(vencida.Contexto.SesionMesaId!.Value, vencida.Contexto.SesionComensalId!.Value, 1, MediosPago.Caja, null,
+                [new LineaSolicitudPedido(vencida.Producto("Chicha morada").Id, 1, null)]), "vencida");
+        Assert.Equal(EstadoEnvio.SesionInvalida, directo.Estado);
+        Assert.Equal(EstadoSesionMesa.Vencida, directo.Sesion);
+        Assert.Contains("venció", directo.Mensaje);
+        Assert.Equal(EstadoQr.Vencido, (await local.Mesas.ValidarAsync(MesaServiceSimulado.TokenVencido)).Estado);
+        Assert.Equal(0, await local.PedidosEnServidorAsync());
+    }
+}
+
+/// <summary>Revisión técnica del PR #32 · 2. Pedidos y conectividad (escenarios 8 a 14).</summary>
+public class RevisionPr32ConectividadTests
+{
+    [Fact]
+    public async Task Escenario08_PerdidaDeConexionAntesDeEnviar()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado");
+
+        // Sin conexión al revalidar: no se envía nada ni se crea un envío pendiente.
+        local.Catalogo.SinConexion = true;
+        var sinRed = await c.Envio.ConfirmarAsync();
+        Assert.Equal(MotivoBloqueo.SinConexion, sinRed.Motivo);
+        Assert.Empty(c.Pedidos.Envios);
+        Assert.Null(c.Envio.Pendiente);
+        Assert.Null(await c.Almacen.Interno.LeerAsync(EnvioPedidoState.ClaveEnvioDe(c.Contexto)));
+        Assert.False(c.Carrito.Vacio);
+
+        // Vuelve la red, pero la solicitud se corta antes de llegar: queda por verificar con la misma clave.
+        local.Catalogo.SinConexion = false;
+        c.Pedidos.FallosAntesDeLlegar = 1;
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        Assert.Equal(0, await local.PedidosEnServidorAsync());
+        Assert.Equal(EstadoConfirmacion.Enviado, (await c.Envio.ReintentarAsync()).Estado);
+        Assert.Single(c.Pedidos.Envios.Select(e => e.Clave).Distinct());
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task Escenario09_PerdidaDeConexionDespuesDeRegistrar_SeRecuperaSinDuplicar()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Lomo saltado");
+
+        var r = await c.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Verificando, r.Estado);
+        Assert.Contains("Estamos verificando tu pedido", r.Mensaje);
+        Assert.Equal(1, await local.PedidosEnServidorAsync()); // sí se registró
+        var clave = c.Envio.Pendiente!.ClaveIdempotencia;
+
+        var reintento = await c.Envio.ReintentarAsync();
+
+        Assert.Equal(EstadoConfirmacion.Enviado, reintento.Estado);
+        Assert.Contains("no se duplicó", reintento.Mensaje);
+        Assert.All(c.Pedidos.Envios, e => Assert.Equal(clave, e.Clave));
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+        Assert.Null(c.Envio.Pendiente);
+        Assert.Null(await c.Almacen.Interno.LeerAsync(EnvioPedidoState.ClaveEnvioDe(c.Contexto)));
+        Assert.Single(c.Envio.PedidosDe(c.Contexto.Clave));
+    }
+
+    [Fact]
+    public async Task Escenario10_RecuperacionDelPedido_TrasRecargarOCerrarElNavegador()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Causa limeña", 2);
+        await c.Envio.ConfirmarAsync();
+        var clave = c.Envio.Pendiente!.ClaveIdempotencia;
+
+        var recargado = await c.RecargarAsync();
+
+        Assert.Equal(clave, recargado.Envio.Pendiente!.ClaveIdempotencia);
+        Assert.Equal(2, recargado.Carrito.Unidades); // el carrito sigue ahí mientras se verifica
+        var r = await recargado.Envio.ReintentarAsync(automatico: true); // lo que hace la revisión final al abrirse
+        Assert.Equal(EstadoConfirmacion.Enviado, r.Estado);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+        Assert.True(recargado.Carrito.Vacio);
+
+        var otraVez = await recargado.RecargarAsync();
+        Assert.Null(otraVez.Envio.Pendiente);
+        Assert.Single(otraVez.Envio.PedidosDe(otraVez.Contexto.Clave));
+    }
+
+    [Fact]
+    public async Task Escenario11_FalloDelAlmacenamientoDelNavegador_NoEnviaSinRespaldoNiPierdeElResultado()
+    {
+        var local = new LocalSimulado();
+
+        // a) No se puede escribir: no se envía (podría duplicarse) y se informa; el carrito sigue en memoria.
+        var a = await local.CelularAsync("demo-m05");
+        a.Almacen.FallarEscrituras = true;
+        a.Agregar("Lomo saltado");
+        Assert.True(a.Carrito.PersistenciaFallida);
+        var sinRespaldo = await a.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.SinRespaldo, sinRespaldo.Estado);
+        Assert.Equal(MotivoBloqueo.AlmacenNoDisponible, sinRespaldo.Motivo);
+        Assert.Contains("no lo enviamos", sinRespaldo.Mensaje);
+        Assert.Empty(a.Pedidos.Envios);
+        Assert.True(a.Envio.AlmacenNoDisponible);
+        Assert.Equal(1, a.Carrito.Unidades);
+
+        // b) No se puede leer si había un envío pendiente: tampoco se envía.
+        var b = await local.CelularAsync("demo-m02");
+        b.Almacen.FallarLecturaSi = clave => clave.StartsWith("sisweb.envio", StringComparison.Ordinal);
+        var bRecargado = await b.RecargarAsync();
+        bRecargado.Agregar("Chicha morada");
+        Assert.Equal(EstadoConfirmacion.SinRespaldo, (await bRecargado.Envio.ConfirmarAsync()).Estado);
+        Assert.Empty(bRecargado.Pedidos.Envios);
+
+        // c) Se registró, pero no se pudo guardar en «Mis pedidos»: la referencia NO se borra hasta guardar el resultado.
+        var c = await local.CelularAsync("demo-m03");
+        c.Almacen.FallarEscrituraSi = clave => clave == EnvioPedidoState.ClavePedidos;
+        var registrado = await c.PedirAsync("Arroz chaufa");
+        Assert.True(c.Envio.AlmacenNoDisponible);
+        Assert.NotNull(await c.Almacen.Interno.LeerAsync(EnvioPedidoState.ClaveEnvioDe(c.Contexto)));
+
+        c.Almacen.FallarEscrituraSi = null;
+        var cRecargado = await c.RecargarAsync();
+        var recuperado = await cRecargado.Envio.ReintentarAsync(automatico: true);
+        Assert.Equal(EstadoConfirmacion.Enviado, recuperado.Estado);
+        Assert.Equal(registrado.Id, recuperado.Pedido!.Id);
+        Assert.Single(cRecargado.Envio.PedidosDe(cRecargado.Contexto.Clave));
+        Assert.Null(await c.Almacen.Interno.LeerAsync(EnvioPedidoState.ClaveEnvioDe(cRecargado.Contexto)));
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task Escenario12_ReintentosYClicsRepetidos_NoDuplicanPedidos()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado");
+        c.Pedidos.Ceder = true;
+
+        // Doble clic en «Confirmar y enviar».
+        var primero = c.Envio.ConfirmarAsync();
+        var segundo = c.Envio.ConfirmarAsync();
+        var resultados = await Task.WhenAll(primero, segundo);
+
+        Assert.Contains(resultados, r => r.Estado == EstadoConfirmacion.Enviado);
+        Assert.Contains(resultados, r => r.Estado == EstadoConfirmacion.EnCurso);
+        Assert.Single(c.Pedidos.Envios);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+
+        // Varios reintentos de un envío incierto: siempre la misma clave y un solo pedido.
+        c.Pedidos.Ceder = false;
+        c.Agregar("Chicha morada");
+        c.Pedidos.FallosAntesDeLlegar = 2;
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ReintentarAsync()).Estado);
+        Assert.Equal(2, c.Envio.Pendiente!.Intentos);
+        Assert.Equal(EstadoConfirmacion.Enviado, (await c.Envio.ReintentarAsync()).Estado);
+        Assert.Equal(EstadoConfirmacion.Bloqueado, (await c.Envio.ReintentarAsync()).Estado); // ya no hay nada pendiente
+        Assert.Single(c.Pedidos.Envios.Skip(1).Select(e => e.Clave).Distinct());
+        Assert.Equal(2, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task Escenario13_IntentoDeConsultarPedidosDeOtroComensal_NoDevuelveDatos()
+    {
+        var local = new LocalSimulado();
+        var ana = await local.CelularAsync("demo-m05");
+        var beto = await local.CelularAsync("demo-m05");
+        var pedidoAna = await ana.PedirAsync("Lomo saltado");
+        var claveAna = ana.Pedidos.Envios[0].Clave;
+        var solicitudAna = ana.Pedidos.Envios[0].Solicitud;
+
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await beto.Envio.ConsultarAsync(pedidoAna.Id)).Estado);
+        Assert.Empty((await beto.Envio.ListarAsync()).Pedidos);
+        Assert.Null(await local.Servidor.ConsultarAsync(beto.Contexto, ana.Contexto.SesionComensalId!.Value, pedidoAna.Id));
+
+        // Reusar la Idempotency-Key de Ana desde la sesión de Beto no devuelve el pedido.
+        var conSuSolicitud = await local.Servidor.EnviarAsync(beto.Contexto,
+            solicitudAna with { SesionComensalId = beto.Contexto.SesionComensalId!.Value }, claveAna);
+        var conLaDeAna = await local.Servidor.EnviarAsync(beto.Contexto, solicitudAna, claveAna);
+        Assert.Equal(EstadoEnvio.NoAutorizado, conSuSolicitud.Estado);
+        Assert.Equal(EstadoEnvio.NoAutorizado, conLaDeAna.Estado);
+        Assert.Null(conSuSolicitud.Pedido);
+        Assert.Null(conLaDeAna.Pedido);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task Escenario14_PedidoRechazadoPorElRestaurante()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenCajaRechaza);
+        var pedido = await c.PedirAsync("Lomo saltado");
+
+        local.Reloj.Avanzar(LocalSimulado.Paso);
+        var rechazado = (await c.Envio.ConsultarAsync(pedido.Id)).Pedido!;
+
+        Assert.Equal(EstadoPedido.Rechazado, rechazado.Estado);
+        Assert.True(rechazado.EsFinal);
+        Assert.False(rechazado.PendienteDePago);
+        Assert.Equal("Sin cobro (pedido rechazado)", TextosPedido.Pago(rechazado));
+        Assert.DoesNotContain("cocina", rechazado.MotivoRechazo!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(EstadoCobro.PedidoNoCobrable, (await local.CobrarAsync(c.Contexto, ModalidadPago.Agrupado, [pedido.Id])).Estado);
+        Assert.Equal(EstadoCobro.SinPedidosPendientes, (await local.CobrarAsync(c.Contexto, ModalidadPago.MesaCompleta)).Estado);
+        var copia = await c.Envio.CopiarAlCarritoAsync(rechazado);
+        Assert.Equal(1, copia!.Agregadas);
+        Assert.Equal(1, await local.PedidosEnServidorAsync()); // copiar no envía
+    }
+}
+
+/// <summary>Revisión técnica del PR #32 · 3. Productos y disponibilidad (escenarios 15 a 20).</summary>
+public class RevisionPr32DisponibilidadTests
+{
+    [Fact]
+    public async Task Escenario15_ProductoAgotadoDespuesDeAgregarlo_SeDetectaSinRecargar()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado");
+        c.Agregar("Chicha morada");
+        IReadOnlyList<ItemCarrito>? afectados = null;
+        c.Monitor.CarritoAfectado += items => afectados = items;
+
+        // Cocina lo bloquea hasta fin del día; el aviso llega al instante (sin recargar).
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, c.Producto("Lomo saltado").Id, ModalidadBloqueo.HastaFinDelDia,
+            motivoInterno: "Falta insumo: carne");
+
+        Assert.Equal("Lomo saltado", Assert.Single(afectados!).Producto.Nombre);
+        Assert.False(c.Carrito.Items.First(i => i.Producto.Nombre == "Lomo saltado").Producto.Disponible);
+        Assert.False(c.Producto("Lomo saltado").Disponible);
+        Assert.Equal(ResultadoAgregar.NoDisponible, c.Carrito.Agregar(c.Producto("Lomo saltado")));
+        var r = await c.Envio.ConfirmarAsync();
+        Assert.Equal(MotivoBloqueo.ProductosNoDisponibles, r.Motivo);
+        Assert.Empty(c.Pedidos.Envios);
+
+        var mensaje = TextosDisponibilidad.Detalle("Lomo saltado");
+        Assert.Equal("Lo sentimos, Lomo saltado se ha agotado por hoy. Puedes retirarlo de tu pedido o elegir otro plato de nuestra carta.", mensaje);
+        Assert.DoesNotContain("insumo", mensaje + ReglasConfirmacion.Mensaje(r.Motivo), StringComparison.OrdinalIgnoreCase);
+        var alternativas = Alternativas.Sugerir(c.Revalidacion.Carta, c.Producto("Lomo saltado"));
+        Assert.NotEmpty(alternativas);
+        Assert.All(alternativas, p => Assert.True(p.Disponible && p.Publicado && p.CategoriaId == c.Producto("Lomo saltado").CategoriaId));
+    }
+
+    [Fact]
+    public async Task Escenario16_ProductoOcultadoDuranteLaNavegacion_DesapareceDeLaCarta()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var causa = c.Producto("Causa limeña");
+        c.Agregar("Causa limeña");
+        Assert.Contains(CartaFiltro.Aplicar(c.Revalidacion.Carta!, "", null), p => p.Id == causa.Id);
+
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, causa.Id, ModalidadBloqueo.OcultoEnCarta);
+
+        Assert.DoesNotContain(CartaFiltro.Aplicar(c.Revalidacion.Carta!, "", null), p => p.Id == causa.Id);
+        Assert.Null(await ((ICatalogoService)local.Catalogo).ObtenerProductoAsync(c.Contexto.SucursalId, causa.Id));
+        Assert.True(c.Carrito.TieneNoDisponibles);
+        Assert.Equal(MotivoBloqueo.ProductosNoDisponibles, c.Envio.Evaluar());
+    }
+
+    [Fact]
+    public async Task Escenario17_CambioDePrecioAntesDeConfirmar_SePideAceptarlo()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var lomo = c.Producto("Lomo saltado");
+        c.Agregar("Lomo saltado", 2);
+
+        await local.Ajustes.RegistrarAsync(c.Contexto.SucursalId, [(lomo.Id, lomo.Precio + 3m, (bool?)null)]);
+        var r = await c.Envio.ConfirmarAsync();
+
+        Assert.Equal(MotivoBloqueo.CambiosDePrecioSinConfirmar, r.Motivo);
+        Assert.Empty(c.Pedidos.Envios);
+        Assert.Equal(lomo.Precio, c.Carrito.Items[0].PrecioAnterior);
+        Assert.True(c.Carrito.AceptarCambiosDePrecio());
+        var enviado = await c.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Enviado, enviado.Estado);
+        Assert.Equal((lomo.Precio + 3m) * 2, enviado.Pedido!.Total);
+    }
+
+    [Fact]
+    public async Task Escenario18_RecuperacionDeDisponibilidad_SegunLaModalidadDeBloqueo()
+    {
+        var local = new LocalSimulado(); // 15:00 en Lima
+        var c = await local.CelularAsync("demo-m05");
+        var sede = c.Contexto.SucursalId;
+        var lomo = c.Producto("Lomo saltado").Id;
+        var chaufa = c.Producto("Arroz chaufa").Id;
+        var ceviche = c.Producto("Ceviche clásico").Id;
+        c.Agregar("Lomo saltado");
+
+        await local.Bloqueos.BloquearAsync(sede, lomo, ModalidadBloqueo.Temporal, TimeSpan.FromMinutes(30));
+        await local.Bloqueos.BloquearAsync(sede, chaufa, ModalidadBloqueo.HastaFinDelDia);
+        await local.Bloqueos.BloquearAsync(sede, ceviche, ModalidadBloqueo.HastaHabilitacionManual);
+        Assert.False(c.Producto("Lomo saltado").Disponible);
+        var versionBloqueada = c.Revalidacion.Carta!.Version;
+
+        // Temporal: vuelve solo al vencer (la versión de la carta cambia y el carrito se actualiza).
+        local.Reloj.Avanzar(TimeSpan.FromMinutes(31));
+        Assert.True(await c.Monitor.RevisarAhoraAsync());
+        Assert.True(c.Producto("Lomo saltado").Disponible);
+        Assert.True(c.Carrito.Items[0].Producto.Disponible);
+        Assert.True(c.Revalidacion.Carta!.Version > versionBloqueada);
+        Assert.False(c.Producto("Arroz chaufa").Disponible);
+
+        // Fin del día operativo: hasta las 04:00 de Lima del día siguiente.
+        local.Reloj.Avanzar(TimeSpan.FromHours(12) + TimeSpan.FromMinutes(28)); // 03:59
+        await c.Monitor.RevisarAhoraAsync();
+        Assert.False(c.Producto("Arroz chaufa").Disponible);
+        local.Reloj.Avanzar(TimeSpan.FromMinutes(1)); // 04:00
+        await c.Monitor.RevisarAhoraAsync();
+        Assert.True(c.Producto("Arroz chaufa").Disponible);
+
+        // Habilitación manual: sigue bloqueado hasta que el personal lo habilita.
+        Assert.False(c.Producto("Ceviche clásico").Disponible);
+        await local.Bloqueos.HabilitarAsync(sede, ceviche);
+        Assert.True(c.Producto("Ceviche clásico").Disponible);
+        Assert.Empty(await local.Bloqueos.VigentesAsync(sede));
+    }
+
+    [Fact]
+    public async Task Escenario19_DisponibilidadDiferenteDelMismoProductoEntreSucursales()
+    {
+        var local = new LocalSimulado();
+        var centro = await local.CelularAsync("demo-m05");
+        var norte = await local.CelularAsync("norte-m05");
+        var causa = centro.Producto("Causa limeña").Id;
+        Assert.Equal(causa, norte.Producto("Causa limeña").Id); // mismo producto en las dos sedes
+
+        await local.Bloqueos.BloquearAsync(centro.Contexto.SucursalId, causa, ModalidadBloqueo.HastaFinDelDia);
+
+        Assert.False(centro.Producto("Causa limeña").Disponible);
+        Assert.True(norte.Producto("Causa limeña").Disponible);
+        Assert.Equal(ResultadoAgregar.NoDisponible, centro.Carrito.Agregar(centro.Producto("Causa limeña")));
+        var pedidoNorte = await norte.PedirAsync("Causa limeña");
+        Assert.Equal("Causa limeña", Assert.Single(pedidoNorte.Lineas).Nombre);
+
+        // El servidor también lo rechaza en la sede donde está bloqueado.
+        var directo = await local.Servidor.EnviarAsync(centro.Contexto,
+            new SolicitudPedido(centro.Contexto.SesionMesaId!.Value, centro.Contexto.SesionComensalId!.Value, centro.Revalidacion.Carta!.Version,
+                MediosPago.Caja, null, [new LineaSolicitudPedido(causa, 1, null)]), "centro-causa");
+        Assert.Equal(EstadoEnvio.CartaCambiada, directo.Estado);
+    }
+
+    [Fact]
+    public async Task Escenario20_ConservacionDeLosProductosValidosDelCarrito()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado", 2);
+        c.Agregar("Chicha morada", 1);
+        c.Agregar("Causa limeña", 1);
+        var validos = c.Producto("Chicha morada").Precio + c.Producto("Causa limeña").Precio;
+
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, c.Producto("Lomo saltado").Id, ModalidadBloqueo.HastaFinDelDia);
+        var retiradas = c.Carrito.QuitarNoDisponibles();
+
+        Assert.Equal("Lomo saltado", Assert.Single(retiradas).Producto.Nombre);
+        Assert.Equal(2, c.Carrito.Items.Count);
+        Assert.Equal(validos, c.Carrito.Subtotal); // importe actualizado al instante
+        var pedido = (await c.Envio.ConfirmarAsync()).Pedido!;
+        Assert.Equal(2, pedido.Lineas.Count);
+        Assert.Equal(validos, pedido.Total);
+    }
+
+    [Fact]
+    public async Task ElBloqueo_NoModificaPedidosYaAceptados()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Lomo saltado");
+        local.Reloj.Avanzar(LocalSimulado.Paso); // aceptado por caja
+
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, pedido.Lineas[0].ProductoId, ModalidadBloqueo.HastaHabilitacionManual);
+        local.Reloj.Avanzar(LocalSimulado.Paso);
+        var despues = (await c.Envio.ConsultarAsync(pedido.Id)).Pedido!;
+
+        Assert.Equal(EstadoPedido.EnPreparacion, despues.Estado);
+        Assert.Equal(pedido.Total, despues.Total);
+        Assert.Equal(pedido.Lineas, despues.Lineas);
+    }
+
+    [Fact]
+    public async Task ElMotivoInterno_NuncaLlegaALaCartaDelCliente()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, c.Producto("Lomo saltado").Id, ModalidadBloqueo.Temporal,
+            motivoInterno: "Bloqueado por cocina: falta insumo");
+
+        var json = JsonSerializer.Serialize(await local.Catalogo.ObtenerCartaAsync(c.Contexto.SucursalId));
+
+        Assert.DoesNotContain("insumo", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("cocina", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Bloqueado por cocina: falta insumo", Assert.Single(await local.Bloqueos.VigentesAsync(c.Contexto.SucursalId)).MotivoInterno);
+    }
+
+    [Fact]
+    public async Task ElMonitor_LiberaRecursos_YDejaDeEscucharAlDesecharse()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        Assert.True(c.Monitor.Activo);
+
+        await c.Monitor.DisposeAsync();
+        await local.Bloqueos.BloquearAsync(c.Contexto.SucursalId, c.Producto("Lomo saltado").Id, ModalidadBloqueo.HastaFinDelDia);
+
+        Assert.False(c.Monitor.Activo);
+        Assert.True(c.Producto("Lomo saltado").Disponible); // ya no se actualizó solo
+        Assert.False(await c.Monitor.RevisarAhoraAsync());
+    }
+
+    [Theory]
+    [InlineData("2026-12-17T20:00:00Z", "2026-12-18T09:00:00Z")] // 15:00 Lima → 04:00 del día siguiente
+    [InlineData("2026-12-18T07:30:00Z", "2026-12-18T09:00:00Z")] // 02:30 Lima → 04:00 del mismo día
+    [InlineData("2026-12-18T09:00:00Z", "2026-12-19T09:00:00Z")] // justo al cierre → el siguiente
+    public void FinDelDiaOperativo_EsALas4DeLaMananaEnLima(string ahora, string esperado)
+        => Assert.Equal(DateTimeOffset.Parse(esperado), BloqueosProductoDemo.FinDelDiaOperativo(DateTimeOffset.Parse(ahora)));
+}
+
+/// <summary>Revisión técnica del PR #32 · 4. Pagos (escenarios 21 a 25).</summary>
+public class RevisionPr32PagosTests
+{
+    [Fact]
+    public async Task Escenario21_PedidoEntregadoConPagoPendiente()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Lomo saltado");
+
+        local.Reloj.Avanzar(LocalSimulado.Paso * 4);
+        var entregado = (await c.Envio.ConsultarAsync(pedido.Id)).Pedido!;
+        local.Reloj.Avanzar(TimeSpan.FromHours(1));
+        var unaHoraDespues = (await c.Envio.ConsultarAsync(pedido.Id)).Pedido!;
+
+        Assert.Equal(EstadoPedido.Entregado, entregado.Estado);
+        Assert.Equal(EstadoPago.PendienteEnCaja, entregado.EstadoPago);
+        Assert.False(entregado.EsFinal); // el seguimiento continúa hasta que se cobre
+        Assert.Equal("Entregado · pago pendiente en caja", TextosPedido.Pago(entregado));
+        Assert.Equal(EstadoPago.PendienteEnCaja, unaHoraDespues.EstadoPago); // el pago ya no se simula por tiempo
+    }
+
+    [Fact]
+    public async Task Escenario22_PedidoPagadoIndividualmente()
+    {
+        var local = new LocalSimulado();
+        var ana = await local.CelularAsync("demo-m05");
+        var beto = await local.CelularAsync("demo-m05");
+        var deAna = await ana.PedirAsync("Lomo saltado");
+        var deBeto = await beto.PedirAsync("Ceviche clásico");
+
+        var cobro = await local.CobrarAsync(ana.Contexto, ModalidadPago.Individual, comensal: ana.Contexto.SesionComensalId);
+
+        Assert.Equal(EstadoCobro.Registrado, cobro.Estado);
+        Assert.Equal(deAna.Total, cobro.Total);
+        var pagado = await local.PedidoAsync(ana, deAna.Id);
+        Assert.Equal(EstadoPago.Pagado, pagado.EstadoPago);
+        Assert.Equal(ModalidadPago.Individual, pagado.ModalidadCobro);
+        Assert.Equal("Pagado individualmente en caja (DEMO)", TextosPedido.Pago(pagado));
+        Assert.Equal(EstadoPago.PendienteEnCaja, (await local.PedidoAsync(beto, deBeto.Id)).EstadoPago);
+
+        // En el pago individual no se pueden incluir pedidos de otra persona.
+        Assert.Equal(EstadoCobro.Invalido,
+            (await local.CobrarAsync(ana.Contexto, ModalidadPago.Individual, [deBeto.Id], ana.Contexto.SesionComensalId)).Estado);
+    }
+
+    [Fact]
+    public async Task Escenario23_PedidoPagadoMedianteUnaCuentaAgrupada()
+    {
+        var local = new LocalSimulado();
+        var ana = await local.CelularAsync("demo-m05");
+        var beto = await local.CelularAsync("demo-m05");
+        var carla = await local.CelularAsync("demo-m05");
+        var a = await ana.PedirAsync("Lomo saltado");
+        var b = await beto.PedirAsync("Ceviche clásico");
+        var c = await carla.PedirAsync("Chicha morada");
+
+        var agrupado = await local.CobrarAsync(ana.Contexto, ModalidadPago.Agrupado, [a.Id, b.Id]);
+
+        Assert.Equal(EstadoCobro.Registrado, agrupado.Estado);
+        Assert.Equal(a.Total + b.Total, agrupado.Total);
+        var pagadoA = await local.PedidoAsync(ana, a.Id);
+        var pagadoB = await local.PedidoAsync(beto, b.Id);
+        Assert.Equal(ModalidadPago.Agrupado, pagadoA.ModalidadCobro);
+        Assert.Equal(pagadoA.CobroNumero, pagadoB.CobroNumero);
+        Assert.Equal("Pagado en una cuenta agrupada (DEMO)", TextosPedido.Pago(pagadoB));
+        Assert.Equal(EstadoPago.PendienteEnCaja, (await local.PedidoAsync(carla, c.Id)).EstadoPago);
+
+        // La mesa completa cobra solo lo que quedaba pendiente.
+        var mesa = await local.CobrarAsync(carla.Contexto, ModalidadPago.MesaCompleta);
+        Assert.Equal(c.Id, Assert.Single(mesa.PedidoIds!));
+        Assert.Equal(ModalidadPago.MesaCompleta, (await local.PedidoAsync(carla, c.Id)).ModalidadCobro);
+    }
+
+    [Fact]
+    public async Task Escenario24_NuevosPedidosDespuesDeHaberPagadoConsumosAnteriores()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var primero = await c.PedirAsync("Lomo saltado");
+        Assert.Equal(EstadoCobro.Registrado,
+            (await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, comensal: c.Contexto.SesionComensalId)).Estado);
+
+        var segundo = await c.PedirAsync("Suspiro limeño"); // nueva ronda en la misma atención
+
+        Assert.Equal(c.Contexto.SesionMesaId, (await local.Servidor.PedidosDeAtencionAsync(c.Contexto.SucursalId, c.Contexto.MesaId,
+            c.Contexto.SesionMesaId!.Value)).Select(_ => c.Contexto.SesionMesaId).Distinct().Single());
+        Assert.Equal(EstadoPago.PendienteEnCaja, segundo.EstadoPago);
+        var mesa = await local.CobrarAsync(c.Contexto, ModalidadPago.MesaCompleta);
+        Assert.Equal(segundo.Id, Assert.Single(mesa.PedidoIds!));
+        Assert.Equal(segundo.Total, mesa.Total);
+        Assert.Equal(ModalidadPago.Individual, (await local.PedidoAsync(c, primero.Id)).ModalidadCobro);
+        var lista = (await c.Envio.ListarAsync()).Pedidos;
+        Assert.All(lista, p => Assert.Equal(EstadoPago.Pagado, p.EstadoPago));
+    }
+
+    [Fact]
+    public async Task Escenario25_SegundaSolicitudDePago_SobreUnPedidoYaCobrado_SeRechaza()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Lomo saltado");
+
+        var primero = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId, "cobro-caja-1");
+        var dobleClic = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId, "cobro-caja-1");
+        var otraVez = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId);
+        var agrupado = await local.CobrarAsync(c.Contexto, ModalidadPago.Agrupado, [pedido.Id]);
+        var mesa = await local.CobrarAsync(c.Contexto, ModalidadPago.MesaCompleta);
+        var online = await local.CobrarAsync(c.Contexto, ModalidadPago.Online, [pedido.Id]);
+
+        Assert.Equal(EstadoCobro.Registrado, primero.Estado);
+        Assert.True(dobleClic.Repetido); // misma clave: mismo cobro, no otro
+        Assert.Equal(primero.CobroNumero, dobleClic.CobroNumero);
+        Assert.Equal(EstadoCobro.YaCobrado, otraVez.Estado);
+        Assert.Equal(EstadoCobro.YaCobrado, agrupado.Estado);
+        Assert.Equal(EstadoCobro.SinPedidosPendientes, mesa.Estado);
+        Assert.Equal(EstadoCobro.ModalidadNoHabilitada, online.Estado);
+        Assert.Equal(primero.CobroNumero, (await local.PedidoAsync(c, pedido.Id)).CobroNumero);
+    }
+}
+
+/// <summary>Revisión técnica del PR #32: reglas de apoyo (aislamiento del carrito y textos).</summary>
+public class RevisionPr32ApoyoTests
+{
+    [Fact]
+    public async Task OtroComensalEnLaMismaAtencion_EmpiezaConCarritoVacio()
+    {
+        var carrito = new CarritoState(new SesionAlmacenMemoria());
+        await carrito.InicializarAsync();
+        var contexto = (await new MesaServiceSimulado().ValidarAsync("demo-m05")).Contexto!;
+        carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
+        carrito.Agregar(Soporte.Producto(), 2);
+
+        Assert.False(carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId)); // mismo comensal: se conserva
+        Assert.Equal(2, carrito.Unidades);
+        Assert.True(carrito.AsignarMesa(contexto.Clave, Guid.NewGuid())); // otro comensal: no hereda
+        Assert.True(carrito.Vacio);
+    }
+
+    [Fact]
+    public async Task VolverAEscanear_ConservaElComensal_SoloSiLaAtencionSigueAbierta()
+    {
+        var mesas = new MesaServiceSimulado();
+        var primero = (await mesas.ValidarAsync("demo-m05")).Contexto!;
+        var mismo = (await mesas.ValidarAsync("demo-m05", primero.Identidad)).Contexto!;
+        Assert.Equal(primero.SesionComensalId, mismo.SesionComensalId);
+        Assert.Equal(EstadoSesionMesa.Vigente, await mesas.VerificarSesionAsync(mismo, mismo.SesionComensalId!.Value));
+        Assert.Equal(EstadoSesionMesa.ComensalNoRegistrado, await mesas.VerificarSesionAsync(mismo, Guid.NewGuid()));
+
+        await mesas.CerrarAtencionAsync(primero.SucursalId, primero.MesaId);
+        var nuevo = (await mesas.ValidarAsync("demo-m05", primero.Identidad)).Contexto!;
+
+        Assert.NotEqual(primero.SesionComensalId, nuevo.SesionComensalId);
+        Assert.Equal(EstadoSesionMesa.AtencionCerrada, await mesas.VerificarSesionAsync(primero, primero.SesionComensalId!.Value));
+    }
+
+    [Fact]
+    public void ClavesDeMesaAtencionYComensal_SonDistintasYEstables()
+    {
+        var sesion = Guid.NewGuid();
+        var comensal = Guid.NewGuid();
+        var c = new ContextoMesa("t", Guid.NewGuid(), "Sede", Guid.NewGuid(), "Salón", 5, DateTimeOffset.MaxValue, sesion, Guid.NewGuid(), comensal);
+
+        Assert.StartsWith(c.ClaveMesa, c.Clave);
+        Assert.StartsWith(c.Clave, c.ClaveComensal);
+        Assert.Contains(sesion.ToString("N"), c.Clave);
+        Assert.EndsWith(comensal.ToString("N"), c.ClaveComensal);
+        Assert.True(c.TieneSesion);
+        Assert.False((c with { SesionComensalId = null }).TieneSesion);
+    }
+
+    [Theory]
+    [InlineData(ModalidadPago.Individual, true)]
+    [InlineData(ModalidadPago.Agrupado, true)]
+    [InlineData(ModalidadPago.MesaCompleta, true)]
+    [InlineData(ModalidadPago.Online, false)]
+    public void Modalidades_EnLineaSigueDeshabilitada(ModalidadPago modalidad, bool habilitada)
+    {
+        Assert.Equal(habilitada, ModalidadesPago.Habilitada(modalidad));
+        Assert.False(string.IsNullOrWhiteSpace(ModalidadesPago.Descripcion(modalidad)));
+    }
+}
