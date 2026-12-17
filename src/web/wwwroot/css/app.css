@@ -297,3 +297,35 @@ textarea:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 4
 @media (max-width: 420px) {
   .cabecera:has(.mis-pedidos-enlace) .marca-texto { display: none; }
 }
+
+/* Revisión PR #32 · sesiones, disponibilidad, almacenamiento y cobros */
+.precio-cambio.linea-precio { display: block; margin-top: 2px; }
+.sin-corte { white-space: nowrap; }
+.aviso-agotado { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: #FEF2F2; color: #7F1D1D; border: 1px solid #FECACA; font-size: 13.5px; text-align: left; }
+.aviso-agotado b { display: block; margin-bottom: 2px; }
+.aviso-agotado p { margin: 2px 0 6px; color: #450A0A; }
+.alternativas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.alternativas .help { width: 100%; }
+.chip-alternativa { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid #FDBA74; background: #FFF7ED; color: #7C2D12; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none; }
+.chip-alternativa:hover { background: #FFEDD5; }
+.retirar-agotados { width: 100%; margin-top: 8px; }
+.aviso.otra-atencion { background: #F5F3FF; color: #3B0764; }
+.aviso.almacen, .banner-almacen { background: #FFF1F2; color: #881337; }
+.banner-almacen { padding: 8px 16px; font-size: 13px; text-align: center; border-bottom: 1px solid #FECDD3; }
+.enlace-simulador { margin-left: 6px; font-weight: 700; color: inherit; }
+.info-mesa .info-sesion dd { font-variant-numeric: tabular-nums; letter-spacing: .3px; }
+.comensales-info { max-width: 360px; font-size: 13px; }
+.cuenta-atencion { margin-top: 8px; }
+.tarjeta-pedido .estado-chip, .tarjeta-pedido .estado-pago { font-size: 12.5px; justify-self: start; }
+.tarjeta-pedido .estado-pago { justify-self: end; text-align: right; }
+.simulador { max-width: 860px; }
+.sim-bloque { margin: 14px 0; padding: 12px 14px; background: var(--superficie); border-radius: var(--radio); box-shadow: var(--sombra); text-align: left; }
+.sim-bloque h2 { margin: 0 0 8px; font-size: 17px; }
+.sim-acciones .btn { flex: 1 1 220px; }
+.sim-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.sim-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; }
+.sim-form select, .sim-form input { min-height: 40px; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 10px; font: inherit; }
+.sim-lista { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sim-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 10px; font-size: 13.5px; }
+.sim-lista li.cerrado { opacity: .75; }
+.sim-lista label { display: flex; gap: 8px; align-items: center; }

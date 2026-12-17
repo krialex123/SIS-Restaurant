@@ -18,7 +18,7 @@ public enum EstadoConfirmacion
     /// <summary>La carta cambió (precio, agotado o versión). Nada se registró; el carrito se revalidó y se conserva.</summary>
     CartaCambiada,
 
-    /// <summary>QR revocado o sesión vencida según el servidor. Nada se registró; hay que volver a escanear.</summary>
+    /// <summary>QR revocado, sesión vencida o atención cerrada según el servidor. Nada se registró; hay que volver a escanear.</summary>
     SesionInvalida,
 
     /// <summary>El servidor rechazó el contenido (reglas). Nada se registró; el carrito se conserva.</summary>
@@ -26,6 +26,12 @@ public enum EstadoConfirmacion
 
     /// <summary>Ya hay un envío en curso: se ignoró el clic repetido.</summary>
     EnCurso,
+
+    /// <summary>
+    /// No se envió porque el navegador no pudo conservar la clave de reintento (almacenamiento bloqueado o lleno). Enviar sin
+    /// respaldo podría duplicar el pedido si se pierde la respuesta.
+    /// </summary>
+    SinRespaldo,
 }
 
 public sealed record ResultadoConfirmacion(
@@ -44,6 +50,8 @@ public enum EstadoConsulta
 
 public sealed record ResultadoConsultaPedido(EstadoConsulta Estado, PedidoDto? Pedido = null);
 
+public sealed record ResultadoListaPedidos(EstadoConsulta Estado, IReadOnlyList<PedidoDto> Pedidos);
+
 /// <summary>Envío guardado ANTES de llamar al servidor. Se reutiliza tal cual al reintentar, incluso tras recargar.</summary>
 public sealed record EnvioPendiente(
     string ClaveIdempotencia,
@@ -53,17 +61,25 @@ public sealed record EnvioPendiente(
     int Intentos);
 
 /// <summary>Referencia local a un pedido registrado (la verdad la tiene el servidor).</summary>
-public sealed record PedidoPropio(Guid Id, string Numero, string MesaClave, DateTimeOffset RegistradoUtc, decimal Total);
+/// <param name="MesaClave">Clave de la atención (<see cref="ContextoMesa.Clave"/>).</param>
+/// <param name="SesionComensalId">Comensal que lo envió. Null en referencias guardadas por la entrega 2.</param>
+public sealed record PedidoPropio(Guid Id, string Numero, string MesaClave, DateTimeOffset RegistradoUtc, decimal Total,
+    Guid? SesionComensalId = null);
 
 /// <summary>
-/// Envío y seguimiento de pedidos desde la web (entrega 2). Coordina la revisión final, la clave de reintento
-/// (Idempotency-Key), el envío incierto y la lista «Mis pedidos». Todo se guarda en sessionStorage.
+/// Envío y seguimiento de pedidos desde la web. Coordina la revisión final, la clave de reintento (Idempotency-Key), el envío
+/// incierto y la lista «Mis pedidos». Todo se guarda en sessionStorage.
 /// <list type="bullet">
-/// <item>Antes de enviar: reglas de la entrega 1 (mesa vigente, carrito validado, restaurante disponible, sin agotados,
-/// pago en caja), revalidación de la carta sin caché y precios cambiados aceptados por la persona.</item>
-/// <item>La clave se guarda antes de enviar. Si no hay respuesta, se conserva el envío y el carrito: «Reintentar» manda la
-/// misma clave y el mismo contenido, y el servidor devuelve el pedido ya registrado en lugar de crear otro.</item>
-/// <item>Mientras haya un envío por verificar no se puede iniciar otro.</item>
+/// <item>Antes de enviar: reglas de la entrega 1 (mesa vigente, carrito validado, restaurante disponible, sin agotados, pago en
+/// caja), revalidación de la carta sin caché y precios cambiados aceptados por la persona.</item>
+/// <item>La clave se guarda (y se verifica que quedó guardada) ANTES de enviar. Si no se puede guardar, NO se envía.</item>
+/// <item>Si no hay respuesta, se conserva el envío: «Reintentar» manda la misma clave y el mismo contenido y el servidor devuelve
+/// el pedido ya registrado en lugar de crear otro.</item>
+/// <item>Revisión del PR #32: cada envío pendiente se guarda con su propia clave de almacenamiento, aislada por sede, salón, mesa,
+/// atención y comensal. Si el cliente cambió de mesa, atención o comensal, el envío anterior se conserva pero NO se reintenta
+/// automáticamente ni bloquea los pedidos de la atención nueva.</item>
+/// <item>La referencia del envío pendiente se elimina solo después de guardar el resultado en «Mis pedidos».</item>
+/// <item>Un solo envío a la vez: los clics repetidos se ignoran (<see cref="EstadoConfirmacion.EnCurso"/>).</item>
 /// </list>
 /// </summary>
 public sealed class EnvioPedidoState(
@@ -74,9 +90,13 @@ public sealed class EnvioPedidoState(
     RevalidacionCartaState carta,
     TimeProvider? reloj = null)
 {
+    /// <summary>Clave del envío pendiente de la entrega 2 (una sola para todo el navegador). Se migra al leerla.</summary>
     public const string ClaveEnvio = "sisweb.envio-pendiente";
+
+    /// <summary>Lista de claves de envíos pendientes (una por atención y comensal).</summary>
+    public const string ClaveIndiceEnvios = "sisweb.envios-pendientes";
+
     public const string ClavePedidos = "sisweb.mis-pedidos";
-    public const string ClaveComensal = "sisweb.comensal";
 
     /// <summary>Frecuencia del seguimiento con la pantalla activa.</summary>
     public static readonly TimeSpan IntervaloSeguimiento = TimeSpan.FromSeconds(10);
@@ -84,15 +104,34 @@ public sealed class EnvioPedidoState(
     public const string MensajeVerificando =
         "Estamos verificando tu pedido. No hace falta que vuelvas a pedir: conservamos tu pedido y lo reintentamos con la misma referencia.";
 
+    public const string MensajeSinRespaldo =
+        "No pudimos guardar la referencia de tu pedido en este navegador (almacenamiento bloqueado, modo privado o sin espacio). " +
+        "Para no arriesgarnos a duplicarlo, no lo enviamos. Tu carrito se conserva: habilita el almacenamiento del sitio o pide ayuda al personal.";
+
+    public const string MensajeOtraAtencion =
+        "Ese envío es de otra mesa, atención o comensal: no se reintenta automáticamente para no mezclarlo con tu atención actual.";
+
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
     private readonly List<PedidoPropio> _misPedidos = [];
+    private readonly Dictionary<string, EnvioPendiente> _pendientes = new(StringComparer.Ordinal);
     private bool _iniciado;
+    private bool _lecturaFallida;
 
-    /// <summary>Identifica a esta persona en la mesa (PROPUESTA: lo emitiría el servidor al validar el QR).</summary>
-    public Guid SesionComensalId { get; private set; }
+    /// <summary>Clave de almacenamiento del envío pendiente de un comensal en una atención.</summary>
+    public static string ClaveEnvioDe(ContextoMesa contexto) => $"{ClaveEnvio}:{contexto.ClaveComensal}";
 
-    /// <summary>Envío cuya respuesta no llegó. Null si no hay nada por verificar.</summary>
-    public EnvioPendiente? Pendiente { get; private set; }
+    /// <summary>Identifica a esta persona en la atención (lo emite el servidor al validar el QR; ver <see cref="ContextoMesa"/>).</summary>
+    public Guid SesionComensalId => mesa.Contexto?.SesionComensalId ?? Guid.Empty;
+
+    /// <summary>Envío sin respuesta de la atención y comensal ACTUALES. Null si no hay nada por verificar aquí.</summary>
+    public EnvioPendiente? Pendiente => mesa.Contexto is { } c && _pendientes.TryGetValue(c.ClaveComensal, out var p) ? p : null;
+
+    /// <summary>Envíos sin respuesta de otra mesa, atención o comensal: se conservan, pero no se reintentan solos.</summary>
+    public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
+        => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
+
+    /// <summary>True si el navegador no deja leer o escribir los datos del envío (se informa al cliente).</summary>
+    public bool AlmacenNoDisponible { get; private set; }
 
     public bool Enviando { get; private set; }
 
@@ -100,8 +139,10 @@ public sealed class EnvioPedidoState(
 
     public event Action? OnChange;
 
+    /// <summary>Pedidos propios de esa atención (y del comensal actual). Nunca los de una atención anterior.</summary>
     public IReadOnlyList<PedidoPropio> PedidosDe(string mesaClave)
-        => _misPedidos.Where(p => p.MesaClave == mesaClave).OrderByDescending(p => p.RegistradoUtc).ToList();
+        => _misPedidos.Where(p => p.MesaClave == mesaClave && (p.SesionComensalId is null || p.SesionComensalId == SesionComensalId))
+            .OrderByDescending(p => p.RegistradoUtc).ToList();
 
     public async Task InicializarAsync()
     {
@@ -111,36 +152,38 @@ public sealed class EnvioPedidoState(
         }
 
         _iniciado = true;
-        SesionComensalId = Guid.TryParse(await almacen.LeerAsync(ClaveComensal), out var id) && id != Guid.Empty ? id : Guid.Empty;
-        if (SesionComensalId == Guid.Empty)
+        var (okIndice, indice) = await almacen.IntentarLeerAsync(ClaveIndiceEnvios);
+        _lecturaFallida = !okIndice;
+        foreach (var clave in Deserializar<List<string>>(indice) ?? [])
         {
-            SesionComensalId = Guid.NewGuid();
-            await almacen.GuardarAsync(ClaveComensal, SesionComensalId.ToString());
-        }
-
-        try
-        {
-            var envio = await almacen.LeerAsync(ClaveEnvio);
-            Pendiente = string.IsNullOrWhiteSpace(envio) ? null : JsonSerializer.Deserialize<EnvioPendiente>(envio);
-        }
-        catch (JsonException)
-        {
-            Pendiente = null;
-        }
-
-        try
-        {
-            var lista = await almacen.LeerAsync(ClavePedidos);
-            if (!string.IsNullOrWhiteSpace(lista) && JsonSerializer.Deserialize<List<PedidoPropio>>(lista) is { } guardados)
+            var (ok, json) = await almacen.IntentarLeerAsync(clave);
+            _lecturaFallida |= !ok;
+            if (Deserializar<EnvioPendiente>(json) is { } envio)
             {
-                _misPedidos.AddRange(guardados);
+                _pendientes[envio.Contexto.ClaveComensal] = envio;
             }
         }
-        catch (JsonException)
+
+        // Migración: envío pendiente guardado por la entrega 2 con la clave única.
+        var (okAnterior, anterior) = await almacen.IntentarLeerAsync(ClaveEnvio);
+        _lecturaFallida |= !okAnterior;
+        if (Deserializar<EnvioPendiente>(anterior) is { } migrado && !_pendientes.ContainsKey(migrado.Contexto.ClaveComensal))
         {
-            _misPedidos.Clear();
+            _pendientes[migrado.Contexto.ClaveComensal] = migrado;
+            if (await PersistirPendienteAsync(migrado))
+            {
+                await almacen.IntentarEliminarAsync(ClaveEnvio);
+            }
         }
 
+        var (okPedidos, lista) = await almacen.IntentarLeerAsync(ClavePedidos);
+        _lecturaFallida |= !okPedidos;
+        if (Deserializar<List<PedidoPropio>>(lista) is { } guardados)
+        {
+            _misPedidos.AddRange(guardados);
+        }
+
+        AlmacenNoDisponible = _lecturaFallida;
         OnChange?.Invoke();
     }
 
@@ -150,89 +193,135 @@ public sealed class EnvioPedidoState(
     /// <summary>Revisión final → servidor. Nunca envía si hay un bloqueo; el carrito solo se vacía si se registró.</summary>
     public async Task<ResultadoConfirmacion> ConfirmarAsync(CancellationToken ct = default)
     {
-        await InicializarAsync();
+        // El candado se toma ANTES de cualquier espera: un doble clic no puede crear dos envíos.
         if (Enviando)
         {
             return new ResultadoConfirmacion(EstadoConfirmacion.EnCurso);
         }
 
-        if (Pendiente is not null)
-        {
-            return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion,
-                Mensaje: MensajeVerificando);
-        }
-
-        // Lo que depende de la carta (revisión pendiente, sin conexión, restaurante, agotados) se decide después de
-        // revalidarla aquí mismo; lo demás (mesa, sesión, carrito vacío o pendiente, pago) bloquea desde ya.
-        var motivo = ReglasConfirmacion.Evaluar(carrito, mesa, carta);
-        if (!DependeDeLaCarta(motivo) || mesa.Contexto is not { } contexto)
-        {
-            return Bloqueado(motivo == MotivoBloqueo.Ninguno ? MotivoBloqueo.SinMesa : motivo);
-        }
-
-        if (contexto.SesionMesaId is not { } sesionMesa)
-        {
-            // Contexto guardado por la entrega 1, sin sesión de mesa: hay que volver a escanear.
-            return Bloqueado(MotivoBloqueo.SinMesa);
-        }
-
-        // Revalidación de precios y disponibilidad justo antes de enviar (sin caché).
         Enviando = true;
         OnChange?.Invoke();
         try
         {
+            await InicializarAsync();
+            if (Pendiente is not null)
+            {
+                return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion, Mensaje: MensajeVerificando);
+            }
+
+            if (mesa.Contexto is not { } contexto || !contexto.TieneSesion)
+            {
+                // Sin mesa, o contexto guardado por la entrega 1 (sin sesión de mesa o comensal): hay que volver a escanear.
+                return Bloqueado(MotivoBloqueo.SinMesa);
+            }
+
+            // Lo que depende de la carta (revisión pendiente, sin conexión, restaurante, agotados) se decide después de
+            // revalidarla aquí mismo; lo demás (sesión, carrito vacío o pendiente, pago) bloquea desde ya.
+            var motivo = ReglasConfirmacion.Evaluar(carrito, mesa, carta);
+            if (!DependeDeLaCarta(motivo))
+            {
+                return Bloqueado(motivo);
+            }
+
+            // Revalidación de precios y disponibilidad justo antes de enviar (sin caché).
             await carta.RevalidarAntesDeEnviarAsync(contexto.SucursalId, ct);
+            if (mesa.Contexto?.ClaveComensal != contexto.ClaveComensal)
+            {
+                return Bloqueado(MotivoBloqueo.ContextoCambiado);
+            }
+
+            motivo = Evaluar();
+            if (motivo != MotivoBloqueo.Ninguno)
+            {
+                return Bloqueado(motivo);
+            }
+
+            if (_lecturaFallida)
+            {
+                // No se pudo leer si había un envío sin respuesta: enviar podría duplicarlo.
+                AlmacenNoDisponible = true;
+                return SinRespaldo();
+            }
+
+            var solicitud = new SolicitudPedido(
+                SesionMesaId: contexto.SesionMesaId!.Value,
+                SesionComensalId: contexto.SesionComensalId!.Value,
+                VersionCarta: carta.Carta!.Version,
+                MedioPago: carrito.MedioPago,
+                Comentario: carrito.Comentario,
+                Lineas: carrito.LineasParaEnviar());
+
+            // La clave se guarda ANTES de enviar y se comprueba que quedó guardada. Si no, no se envía.
+            var envio = new EnvioPendiente(Guid.NewGuid().ToString(), contexto, solicitud, _reloj.GetUtcNow(), 0);
+            if (!await PersistirPendienteAsync(envio))
+            {
+                AlmacenNoDisponible = true;
+                await almacen.IntentarEliminarAsync(ClaveEnvioDe(contexto));
+                return SinRespaldo();
+            }
+
+            _pendientes[contexto.ClaveComensal] = envio;
+            return await EnviarPendienteAsync(envio, ct);
         }
         finally
         {
             Enviando = false;
-        }
-
-        motivo = Evaluar();
-        if (motivo != MotivoBloqueo.Ninguno)
-        {
             OnChange?.Invoke();
-            return Bloqueado(motivo);
         }
-
-        var solicitud = new SolicitudPedido(
-            SesionMesaId: sesionMesa,
-            SesionComensalId: SesionComensalId,
-            VersionCarta: carta.Carta!.Version,
-            MedioPago: carrito.MedioPago,
-            Comentario: carrito.Comentario,
-            Lineas: carrito.LineasParaEnviar());
-
-        // La clave se guarda ANTES de enviar: si la app se cierra a mitad, el reintento usa la misma.
-        Pendiente = new EnvioPendiente(Guid.NewGuid().ToString(), contexto, solicitud, _reloj.GetUtcNow(), 0);
-        await GuardarPendienteAsync();
-        return await EnviarPendienteAsync(ct);
     }
 
-    /// <summary>Reintenta el envío incierto con la misma clave y el mismo contenido.</summary>
-    public async Task<ResultadoConfirmacion> ReintentarAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Reintenta un envío incierto con la misma clave y el mismo contenido.
+    /// </summary>
+    /// <param name="automatico">True cuando lo dispara la app (por ejemplo, al recargar): solo actúa sobre el envío de la
+    /// atención y comensal actuales.</param>
+    /// <param name="claveComensal">Envío de otra atención a verificar a pedido del cliente (<see cref="ContextoMesa.ClaveComensal"/>).
+    /// Se envía con su propio contexto: el servidor no lo mezcla con la atención actual.</param>
+    /// <param name="ct">Cancelación.</param>
+    public async Task<ResultadoConfirmacion> ReintentarAsync(bool automatico = false, string? claveComensal = null, CancellationToken ct = default)
     {
-        await InicializarAsync();
         if (Enviando)
         {
             return new ResultadoConfirmacion(EstadoConfirmacion.EnCurso);
         }
 
-        return Pendiente is null ? Bloqueado(MotivoBloqueo.Ninguno) : await EnviarPendienteAsync(ct);
+        Enviando = true;
+        OnChange?.Invoke();
+        try
+        {
+            await InicializarAsync();
+            var envio = claveComensal is null ? Pendiente : _pendientes.GetValueOrDefault(claveComensal);
+            if (envio is null)
+            {
+                return Bloqueado(MotivoBloqueo.Ninguno);
+            }
+
+            if (automatico && envio.Contexto.ClaveComensal != mesa.Contexto?.ClaveComensal)
+            {
+                return new ResultadoConfirmacion(EstadoConfirmacion.Bloqueado, MotivoBloqueo.ContextoCambiado, Mensaje: MensajeOtraAtencion);
+            }
+
+            return await EnviarPendienteAsync(envio, ct);
+        }
+        finally
+        {
+            Enviando = false;
+            OnChange?.Invoke();
+        }
     }
 
     /// <summary>Consulta un pedido propio. Sin conexión no borra nada: la pantalla conserva el último estado.</summary>
     public async Task<ResultadoConsultaPedido> ConsultarAsync(Guid pedidoId, CancellationToken ct = default)
     {
         await InicializarAsync();
-        if (mesa.Contexto is not { } contexto)
+        if (mesa.Contexto is not { TieneSesion: true } contexto)
         {
             return new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado);
         }
 
         try
         {
-            var pedido = await pedidos.ConsultarAsync(contexto, SesionComensalId, pedidoId, ct);
+            var pedido = await pedidos.ConsultarAsync(contexto, contexto.SesionComensalId!.Value, pedidoId, ct);
             return pedido is null
                 ? new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado)
                 : new ResultadoConsultaPedido(EstadoConsulta.Encontrado, pedido);
@@ -240,6 +329,26 @@ public sealed class EnvioPedidoState(
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
             return new ResultadoConsultaPedido(EstadoConsulta.SinConexion);
+        }
+    }
+
+    /// <summary>Pedidos propios de la atención actual con su estado y pago, según el servidor.</summary>
+    public async Task<ResultadoListaPedidos> ListarAsync(CancellationToken ct = default)
+    {
+        await InicializarAsync();
+        if (mesa.Contexto is not { TieneSesion: true } contexto)
+        {
+            return new ResultadoListaPedidos(EstadoConsulta.NoEncontrado, []);
+        }
+
+        try
+        {
+            var lista = await pedidos.ListarPropiosAsync(contexto, contexto.SesionComensalId!.Value, ct);
+            return new ResultadoListaPedidos(lista.Count == 0 ? EstadoConsulta.NoEncontrado : EstadoConsulta.Encontrado, lista);
+        }
+        catch (Exception ex) when (EsFalloDeRed(ex, ct))
+        {
+            return new ResultadoListaPedidos(EstadoConsulta.SinConexion, []);
         }
     }
 
@@ -264,11 +373,9 @@ public sealed class EnvioPedidoState(
         return carrito.CopiarLineas(pedido.Lineas, vigente);
     }
 
-    private async Task<ResultadoConfirmacion> EnviarPendienteAsync(CancellationToken ct)
+    private async Task<ResultadoConfirmacion> EnviarPendienteAsync(EnvioPendiente envio, CancellationToken ct)
     {
-        var envio = Pendiente!;
-        Enviando = true;
-        OnChange?.Invoke();
+        var clave = envio.Contexto.ClaveComensal;
         ResultadoEnvioPedido respuesta;
         try
         {
@@ -276,28 +383,33 @@ public sealed class EnvioPedidoState(
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
-            // Incierto: el pedido pudo registrarse. Se conserva la clave y el carrito.
-            Pendiente = envio with { Intentos = envio.Intentos + 1 };
-            await GuardarPendienteAsync();
+            // Incierto: el pedido pudo registrarse. Se conserva la MISMA clave y el carrito.
+            var actualizado = envio with { Intentos = envio.Intentos + 1 };
+            _pendientes[clave] = actualizado;
+            var guardado = await PersistirPendienteAsync(actualizado);
+            AlmacenNoDisponible |= !guardado;
             return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion,
-                Mensaje: MensajeVerificando);
-        }
-        finally
-        {
-            Enviando = false;
-            OnChange?.Invoke();
+                Mensaje: guardado
+                    ? MensajeVerificando
+                    : MensajeVerificando + " No pudimos actualizar el respaldo en este navegador: no cierres esta pestaña hasta confirmarlo.");
         }
 
         // Hubo respuesta: el envío ya no es incierto.
-        Pendiente = null;
-        await GuardarPendienteAsync();
         switch (respuesta.Estado)
         {
             case EstadoEnvio.Registrado when respuesta.Pedido is { } pedido:
-                if (_misPedidos.All(p => p.Id != pedido.Id))
+            {
+                // Primero se guarda el resultado; solo entonces se elimina la referencia del envío pendiente.
+                var resultadoGuardado = await RegistrarPropioAsync(pedido, envio);
+                _pendientes.Remove(clave);
+                if (resultadoGuardado)
                 {
-                    _misPedidos.Add(new PedidoPropio(pedido.Id, pedido.Numero, envio.Contexto.Clave, pedido.RegistradoUtc, pedido.Total));
-                    await almacen.GuardarAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+                    await EliminarPendienteAsync(envio);
+                }
+                else
+                {
+                    // La referencia queda guardada: al recargar se vuelve a verificar con la misma clave (no duplica).
+                    AlmacenNoDisponible = true;
                 }
 
                 // Solo se vacía si el carrito sigue siendo exactamente lo que se envió (pudo editarse mientras se verificaba).
@@ -308,28 +420,101 @@ public sealed class EnvioPedidoState(
                     carrito.VaciarTrasEnvio();
                 }
 
-                OnChange?.Invoke();
+                var mensaje = respuesta.Repetido ? "Tu pedido ya estaba registrado: no se duplicó." : "Pedido registrado.";
                 return new ResultadoConfirmacion(EstadoConfirmacion.Enviado, Pedido: pedido,
-                    Mensaje: respuesta.Repetido ? "Tu pedido ya estaba registrado: no se duplicó." : "Pedido registrado.");
+                    Mensaje: resultadoGuardado ? mensaje : mensaje + " No pudimos guardarlo en «Mis pedidos» de este navegador; consulta su estado ahora.");
+            }
 
             case EstadoEnvio.CartaCambiada:
+                await DescartarPendienteAsync(envio);
+
                 // Se revalida para marcar precios anteriores/nuevos y agotados. El carrito se conserva.
                 await carta.RevalidarAntesDeEnviarAsync(envio.Contexto.SucursalId, ct);
                 return new ResultadoConfirmacion(EstadoConfirmacion.CartaCambiada, Evaluar(), Cambios: respuesta.Cambios,
                     Mensaje: respuesta.Mensaje ?? "La carta cambió. Revisa tu pedido y vuelve a confirmar.");
 
             case EstadoEnvio.SesionInvalida:
+                await DescartarPendienteAsync(envio);
+                return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
+                    Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
+
+            case EstadoEnvio.NoAutorizado:
+                await DescartarPendienteAsync(envio);
                 return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
                     Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
 
             case EstadoEnvio.RestauranteNoDisponible:
+                await DescartarPendienteAsync(envio);
                 await carta.RevalidarAsync(envio.Contexto.SucursalId, ct);
                 return new ResultadoConfirmacion(EstadoConfirmacion.Bloqueado, MotivoBloqueo.RestauranteNoDisponible,
                     Mensaje: ReglasConfirmacion.Mensaje(MotivoBloqueo.RestauranteNoDisponible));
 
             default:
+                await DescartarPendienteAsync(envio);
                 return new ResultadoConfirmacion(EstadoConfirmacion.Rechazado,
                     Mensaje: respuesta.Mensaje ?? "No se pudo registrar el pedido. Revisa tu carrito.");
+        }
+    }
+
+    /// <summary>Respuesta definitiva sin pedido registrado: el envío deja de estar pendiente.</summary>
+    private async Task DescartarPendienteAsync(EnvioPendiente envio)
+    {
+        _pendientes.Remove(envio.Contexto.ClaveComensal);
+        await EliminarPendienteAsync(envio);
+    }
+
+    private async Task<bool> RegistrarPropioAsync(PedidoDto pedido, EnvioPendiente envio)
+    {
+        if (_misPedidos.All(p => p.Id != pedido.Id))
+        {
+            _misPedidos.Add(new PedidoPropio(pedido.Id, pedido.Numero, envio.Contexto.Clave, pedido.RegistradoUtc, pedido.Total,
+                envio.Solicitud.SesionComensalId));
+        }
+
+        return await almacen.GuardarVerificadoAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+    }
+
+    /// <summary>Guarda el envío con su propia clave y lo agrega al índice. True solo si ambos quedaron guardados.</summary>
+    private async Task<bool> PersistirPendienteAsync(EnvioPendiente envio)
+    {
+        var clave = ClaveEnvioDe(envio.Contexto);
+        if (!await almacen.GuardarVerificadoAsync(clave, JsonSerializer.Serialize(envio)))
+        {
+            return false;
+        }
+
+        var indice = ClavesIndice();
+        if (!indice.Contains(clave))
+        {
+            indice.Add(clave);
+        }
+
+        return await almacen.GuardarVerificadoAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(indice));
+    }
+
+    private async Task EliminarPendienteAsync(EnvioPendiente envio)
+    {
+        var ok = await almacen.IntentarEliminarAsync(ClaveEnvioDe(envio.Contexto));
+        ok &= await almacen.IntentarGuardarAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(ClavesIndice()));
+        AlmacenNoDisponible |= !ok;
+    }
+
+    private List<string> ClavesIndice() => _pendientes.Values.Select(p => ClaveEnvioDe(p.Contexto)).Distinct().ToList();
+
+    private static T? Deserializar<T>(string? json) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -340,10 +525,9 @@ public sealed class EnvioPedidoState(
     private static ResultadoConfirmacion Bloqueado(MotivoBloqueo motivo)
         => new(EstadoConfirmacion.Bloqueado, motivo, Mensaje: ReglasConfirmacion.Mensaje(motivo));
 
+    private static ResultadoConfirmacion SinRespaldo()
+        => new(EstadoConfirmacion.SinRespaldo, MotivoBloqueo.AlmacenNoDisponible, Mensaje: MensajeSinRespaldo);
+
     private static bool EsFalloDeRed(Exception ex, CancellationToken ct)
         => ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
-
-    private Task GuardarPendienteAsync() => Pendiente is null
-        ? almacen.EliminarAsync(ClaveEnvio)
-        : almacen.GuardarAsync(ClaveEnvio, JsonSerializer.Serialize(Pendiente));
 }

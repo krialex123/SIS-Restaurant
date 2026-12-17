@@ -7,8 +7,12 @@ namespace SisRestaurant.Web.Services;
 /// Adaptador SIMULADO: lee la carta de cada sede desde wwwroot/demo (mismo formato que GET /api/v1/public/carta).
 /// No es una base de datos.
 /// </summary>
-/// <remarks>Con <see cref="AjustesCartaDemo"/> aplica los cambios de precio o disponibilidad hechos durante la demo.</remarks>
-public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia = null, AjustesCartaDemo? ajustes = null) : ICatalogoService
+/// <remarks>
+/// Con <see cref="AjustesCartaDemo"/> aplica los cambios de precio o disponibilidad hechos durante la demo y con
+/// <see cref="BloqueosProductoDemo"/> los bloqueos por sede (agotado u oculto) registrados desde la simulación del POS.
+/// </remarks>
+public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia = null, AjustesCartaDemo? ajustes = null,
+    BloqueosProductoDemo? bloqueos = null) : ICatalogoService
 {
     /// <summary>Carta de la sede Centro (se conserva la ruta de la Fase 1).</summary>
     public const string RutaDemo = "demo/carta-demo.json";
@@ -39,5 +43,8 @@ public sealed class CatalogoServiceSimulado(HttpClient http, TimeSpan? latencia 
     }
 
     private async Task<CartaDto> AjustarAsync(Guid sucursalId, CartaDto carta)
-        => ajustes is null ? carta : await ajustes.AplicarAsync(sucursalId, carta);
+    {
+        var ajustada = ajustes is null ? carta : await ajustes.AplicarAsync(sucursalId, carta);
+        return bloqueos is null ? ajustada : await bloqueos.AplicarAsync(sucursalId, ajustada);
+    }
 }

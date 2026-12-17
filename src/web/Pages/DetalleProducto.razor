@@ -65,8 +65,21 @@ else
                         }
                         else
                         {
-                            <div class="aviso" role="alert">Este plato está agotado por ahora. Elige otro de la carta.</div>
+                            <div class="aviso-agotado" role="alert">
+                                <b>⛔ @TextosDisponibilidad.Titulo</b>
+                                <p>@TextosDisponibilidad.Detalle(_producto.Nombre)</p>
+                            </div>
                             <button type="button" class="btn agregar-detalle" disabled>No disponible</button>
+                            var alternativas = Alternativas.Sugerir(Revalidacion.Carta, _producto);
+                            @if (alternativas.Count > 0)
+                            {
+                                <div class="alternativas"><span class="help">Otras opciones de la misma categoría:</span>
+                                    @foreach (var alt in alternativas)
+                                    {
+                                        <a class="chip-alternativa" href="producto/@alt.Id">@alt.Nombre · @Moneda.Formato(alt.Precio)</a>
+                                    }
+                                </div>
+                            }
                         }
                     </div>
                 </div>

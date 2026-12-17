@@ -14,6 +14,8 @@ public sealed record EstadoIntegracion(bool CatalogoSimulado, bool MesaSimulada,
 /// <list type="bullet">
 /// <item>Carta: "Modo": "Api" usa <see cref="CatalogoServiceApi"/> (GET real); cualquier otro valor, el simulado.</item>
 /// <item>Mesa/QR: siempre simulado hasta que se acuerde POST /mesa/validar. No hay adaptador real que activar.</item>
+/// <item>Disponibilidad (revisión PR #32): con la carta simulada, los bloqueos del POS se simulan con <see cref="BloqueosProductoDemo"/>
+/// (que también avisa al instante); con la API real solo queda la consulta periódica de <see cref="MonitorDisponibilidad"/>.</item>
 /// <item>Pedidos (entrega 2): siempre simulados (<see cref="PedidoServiceSimulado"/>) hasta que se acuerden
 /// POST /pedidos y GET /pedidos/{id}. Los casos de cambio de precio solo se simulan con la carta simulada.</item>
 /// </list>
@@ -38,14 +40,17 @@ public static class AdaptadoresWeb
             _ = int.TryParse(config["LatenciaSimuladaMs"], out var milisegundos);
             var latencia = TimeSpan.FromMilliseconds(Math.Max(0, milisegundos));
             services.AddScoped(sp => new AjustesCartaDemo(sp.GetRequiredService<ISesionAlmacen>()));
+            services.AddScoped(sp => new BloqueosProductoDemo(sp.GetRequiredService<ISesionAlmacen>(), sp.GetRequiredService<TimeProvider>()));
+            services.AddScoped<INotificadorDisponibilidad>(sp => sp.GetRequiredService<BloqueosProductoDemo>());
             services.AddScoped<ICatalogoService>(sp => new CatalogoServiceSimulado(sp.GetRequiredService<HttpClient>(), latencia,
-                sp.GetRequiredService<AjustesCartaDemo>()));
+                sp.GetRequiredService<AjustesCartaDemo>(), sp.GetRequiredService<BloqueosProductoDemo>()));
         }
 
         var duracion = int.TryParse(config["SesionSimuladaMinutos"], out var minutos) && minutos > 0
             ? TimeSpan.FromMinutes(minutos)
             : MesaServiceSimulado.DuracionPorDefecto;
-        services.AddScoped<IMesaService>(sp => new MesaServiceSimulado(sp.GetRequiredService<TimeProvider>(), duracion));
+        services.AddScoped<IMesaService>(sp => new MesaServiceSimulado(sp.GetRequiredService<TimeProvider>(), duracion,
+            sp.GetRequiredService<ISesionAlmacen>()));
         services.AddScoped(sp => new MesaState(sp.GetRequiredService<ISesionAlmacen>(), sp.GetRequiredService<TimeProvider>()));
 
         var paso = int.TryParse(config["PasoEstadoSimuladoSegundos"], out var segundos) && segundos > 0
@@ -64,6 +69,17 @@ public static class AdaptadoresWeb
             sp.GetRequiredService<CarritoState>(),
             sp.GetRequiredService<MesaState>(),
             sp.GetRequiredService<RevalidacionCartaState>(),
+            sp.GetRequiredService<TimeProvider>()));
+
+        // Actualización automática de disponibilidad (revisión PR #32): aviso inmediato si hay canal y consulta periódica de respaldo.
+        var intervalo = int.TryParse(config["IntervaloDisponibilidadSegundos"], out var segundosDisponibilidad) && segundosDisponibilidad > 0
+            ? TimeSpan.FromSeconds(segundosDisponibilidad)
+            : MonitorDisponibilidad.IntervaloPorDefecto;
+        services.AddScoped(sp => new MonitorDisponibilidad(
+            sp.GetRequiredService<RevalidacionCartaState>(),
+            sp.GetRequiredService<CarritoState>(),
+            intervalo,
+            sp.GetService<INotificadorDisponibilidad>(),
             sp.GetRequiredService<TimeProvider>()));
 
         var estado = new EstadoIntegracion(CatalogoSimulado: !catalogoReal, MesaSimulada: true, PedidosSimulados: true);

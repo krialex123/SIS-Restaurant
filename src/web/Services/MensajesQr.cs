@@ -2,7 +2,7 @@ using SisRestaurant.Web.Models;
 
 namespace SisRestaurant.Web.Services;
 
-/// <summary>Textos para cada error del QR. Todas las pantallas dicen lo mismo.</summary>
+/// <summary>Textos para cada error del QR y de la sesión de atención. Todas las pantallas dicen lo mismo.</summary>
 public static class MensajesQr
 {
     public static string Icono(EstadoQr estado) => estado switch
@@ -29,6 +29,16 @@ public static class MensajesQr
         EstadoQr.SinConexion => "Revisa tu conexión a internet e inténtalo otra vez.",
         EstadoQr.Valido => "",
         _ => "No reconocemos este código. Escanéalo de nuevo o pide ayuda al personal.",
+    };
+
+    /// <summary>Texto para el cliente cuando el servidor rechaza la sesión enviada. Nunca expone datos internos.</summary>
+    public static string Sesion(EstadoSesionMesa estado) => estado switch
+    {
+        EstadoSesionMesa.QrRevocado => "Este QR ya no está activo. Escanea el QR que está ahora en la mesa o pide ayuda al personal. Tu pedido no se registró.",
+        EstadoSesionMesa.Vencida => "Tu sesión de mesa venció. Vuelve a escanear el QR para seguir. Tu pedido no se registró.",
+        EstadoSesionMesa.AtencionCerrada => "La atención de esta mesa ya se cerró. Escanea de nuevo el QR para empezar una nueva atención. Tu pedido no se registró.",
+        EstadoSesionMesa.Vigente => "",
+        _ => "Tu sesión no corresponde a la atención vigente de esta mesa. Vuelve a escanear el QR. Tu pedido no se registró.",
     };
 
     /// <summary>Solo un fallo de red tiene sentido reintentarlo con el mismo código.</summary>

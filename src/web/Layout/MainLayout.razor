@@ -4,6 +4,9 @@
 @inject CarritoState Carrito
 @inject EstadoIntegracion Integracion
 @inject EnvioPedidoState Envio
+@inject MonitorDisponibilidad Monitor
+@inject ToastState Toast
+@inject IJSRuntime JS
 
 <div class="app">
     <header class="cabecera">
@@ -30,13 +33,18 @@
     <div class="banner-demo" role="note">
         @if (Integracion.TodoSimulado)
         {
-            <span><strong>Modo simulación:</strong> carta, QR y pedidos de prueba. Los pedidos no llegan a caja y no hay pagos reales.</span>
+            <span><strong>Modo simulación:</strong> carta, QR y pedidos de prueba. Los pedidos no llegan a caja y no hay pagos reales. <a class="enlace-simulador" href="demo">Simulador del local</a></span>
         }
         else
         {
             <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). QR y pedidos <strong>simulados</strong> (POST /mesa/validar y POST /pedidos pendientes). Los pedidos no llegan a caja y no hay pagos reales.</span>
         }
     </div>
+
+    @if (Carrito.PersistenciaFallida || Mesa.PersistenciaFallida || Envio.AlmacenNoDisponible)
+    {
+        <div class="banner-almacen" role="alert">💾 Este navegador no deja guardar datos de la sesión (modo privado o sin espacio). Tu carrito sigue en esta pestaña, pero no se conservará si la cierras y no enviaremos pedidos sin respaldo.</div>
+    }
 
     <main class="contenido">
         @if (_listo)
@@ -57,27 +65,69 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Mesa.OnChange += Redibujar;
+        Mesa.OnChange += AlCambiarMesa;
         Carrito.OnChange += Redibujar;
         Envio.OnChange += Redibujar;
+        Monitor.CarritoAfectado += AvisarAgotados;
+        Monitor.PantallaVisible = PantallaVisibleAsync;
+        Monitor.Pausado = () => Envio.Enviando;
         await Mesa.InicializarAsync();
         await Carrito.InicializarAsync();
         await Envio.InicializarAsync();
         if (Mesa.Contexto is { } mesa)
         {
-            // Tras recargar: si el carrito guardado es de otra mesa o local, se descarta.
-            Carrito.AsignarMesa(mesa.Clave);
+            // Tras recargar: si el carrito guardado es de otra mesa, atención o comensal, se descarta.
+            Carrito.AsignarMesa(mesa.Clave, mesa.SesionComensalId);
         }
 
+        VigilarDisponibilidad();
         _listo = true;
+    }
+
+    /// <summary>Actualización automática de disponibilidad (revisión PR #32) mientras haya una mesa validada.</summary>
+    private void VigilarDisponibilidad()
+    {
+        if (Mesa.Contexto is { } mesa)
+        {
+            Monitor.Iniciar(mesa.SucursalId);
+        }
+        else
+        {
+            Monitor.Detener();
+        }
+    }
+
+    private void AlCambiarMesa()
+    {
+        VigilarDisponibilidad();
+        Redibujar();
+    }
+
+    private void AvisarAgotados(IReadOnlyList<ItemCarrito> afectados)
+        => Toast.Mostrar(afectados.Count == 1
+            ? $"⛔ {TextosDisponibilidad.Titulo}: {afectados[0].Producto.Nombre}. Puedes retirarlo de tu pedido o elegir otro plato."
+            : $"⛔ {afectados.Count} platos de tu pedido ya no están disponibles. Puedes retirarlos o elegir otros.", esError: true);
+
+    private async ValueTask<bool> PantallaVisibleAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>("sisWeb.visible");
+        }
+        catch (JSException)
+        {
+            return true;
+        }
     }
 
     private void Redibujar() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
-        Mesa.OnChange -= Redibujar;
+        Mesa.OnChange -= AlCambiarMesa;
         Carrito.OnChange -= Redibujar;
         Envio.OnChange -= Redibujar;
+        Monitor.CarritoAfectado -= AvisarAgotados;
+        Monitor.Detener();
     }
 }

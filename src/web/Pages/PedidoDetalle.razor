@@ -42,6 +42,10 @@ else
             <div class="resumen-fila"><span>Mesa</span><b>@p.Sede · Mesa @p.MesaNumero.ToString("D2")</b></div>
             <div class="resumen-fila"><span>Importe validado</span><b class="num">@Moneda.Formato(p.Total)</b></div>
             <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</b></div>
+            @if (p.CobroNumero is not null)
+            {
+                <div class="resumen-fila"><span>Cobro</span><b>@p.CobroNumero · @ModalidadesPago.Etiqueta(p.ModalidadCobro!.Value)@if (p.PagadoUtc is { } pagado){<span> · @pagado.ToLocalTime().ToString("HH:mm")</span>}</b></div>
+            }
             <div class="resumen-fila"><span>Estado</span><b class="estado-chip estado-@p.Estado.ToString().ToLowerInvariant()">@TextosPedido.Estado(p.Estado)</b></div>
         </div>
 

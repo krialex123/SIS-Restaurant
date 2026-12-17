@@ -78,6 +78,18 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// </summary>
     public string? MesaAtencion { get; private set; }
 
+    /// <summary>
+    /// Comensal dueño del carrito (<see cref="ContextoMesa.SesionComensalId"/>). Cada celular tiene su propio carrito: si cambia el
+    /// comensal dentro de la misma atención, el carrito anterior no se hereda.
+    /// </summary>
+    public Guid? ComensalId { get; private set; }
+
+    /// <summary>True si la última lectura o escritura del carrito en sessionStorage falló (el carrito sigue en memoria).</summary>
+    public bool PersistenciaFallida { get; private set; }
+
+    /// <summary>Líneas cuyo plato ya no está disponible (agotado, bloqueado u oculto).</summary>
+    public IReadOnlyList<ItemCarrito> NoDisponibles => _items.Where(i => !i.Producto.Disponible).ToList();
+
     public int Unidades => _items.Sum(i => i.Cantidad);
 
     public decimal Subtotal => _items.Sum(i => i.Subtotal);
@@ -107,7 +119,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         _iniciado = true;
         try
         {
-            var json = await almacen.LeerAsync(ClaveCarrito);
+            var (okCarrito, json) = await almacen.IntentarLeerAsync(ClaveCarrito);
+            PersistenciaFallida = !okCarrito;
             if (!string.IsNullOrWhiteSpace(json) && JsonSerializer.Deserialize<CarritoGuardado>(json) is { } guardado)
             {
                 foreach (var linea in guardado.Lineas)
@@ -124,6 +137,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
                 MesaClave = guardado.MesaClave;
                 MesaAtencion = guardado.MesaAtencion;
+                ComensalId = guardado.ComensalId;
                 Comentario = Normalizar(guardado.Comentario);
 
                 // Un medio guardado que hoy no está habilitado (p. ej. "online" sin pasarela) no se restaura.
@@ -133,7 +147,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                 }
             }
 
-            var pedido = await almacen.LeerAsync(ClavePedido);
+            var (_, pedido) = await almacen.IntentarLeerAsync(ClavePedido);
             if (!string.IsNullOrWhiteSpace(pedido))
             {
                 UltimoPedido = JsonSerializer.Deserialize<PedidoDemo>(pedido);
@@ -218,6 +232,22 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         return ResultadoCambio.Cambiado;
     }
 
+    /// <summary>
+    /// Retira SOLO las líneas no disponibles y conserva el resto del carrito; el importe se recalcula al instante.
+    /// Devuelve las líneas retiradas.
+    /// </summary>
+    public IReadOnlyList<ItemCarrito> QuitarNoDisponibles()
+    {
+        var retiradas = NoDisponibles;
+        if (retiradas.Count > 0)
+        {
+            _items.RemoveAll(i => !i.Producto.Disponible);
+            Notificar();
+        }
+
+        return retiradas;
+    }
+
     public void Quitar(ItemCarrito item)
     {
         if (_items.Remove(item))
@@ -240,8 +270,31 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// <see cref="PendienteDeValidar"/> hasta que el usuario elija usarlo en esta mesa o empezar uno nuevo.
     /// Un carrito sin dueño y vacío se asocia directamente: no hay nada que validar.
     /// </summary>
-    public bool AsignarMesa(string clave)
+    public bool AsignarMesa(string clave) => AsignarMesa(clave, null);
+
+    /// <summary>
+    /// Igual que <see cref="AsignarMesa(string)"/>, pero además aísla el carrito por comensal: en la misma atención, otro
+    /// <paramref name="comensal"/> empieza con un carrito vacío (revisión del PR #32).
+    /// </summary>
+    public bool AsignarMesa(string clave, Guid? comensal)
     {
+        if (MesaClave == clave && comensal is { } nuevo && ComensalId is { } actual && actual != nuevo)
+        {
+            var habiaAlgo = _items.Count > 0 || UltimoPedido is not null;
+            _items.Clear();
+            UltimoPedido = null;
+            Comentario = null;
+            ComensalId = nuevo;
+            MesaAtencion = clave;
+            Notificar();
+            return habiaAlgo;
+        }
+
+        if (comensal is not null && ComensalId != comensal && (MesaClave != clave || ComensalId is null))
+        {
+            ComensalId = comensal;
+        }
+
         if (MesaClave == clave)
         {
             if (MesaAtencion != clave)
@@ -466,17 +519,15 @@ public sealed class CarritoState(ISesionAlmacen almacen)
             MedioPago,
             MesaClave,
             MesaAtencion,
-            Comentario);
-        await almacen.GuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
+            Comentario,
+            ComensalId);
 
-        if (UltimoPedido is null)
-        {
-            await almacen.EliminarAsync(ClavePedido);
-        }
-        else
-        {
-            await almacen.GuardarAsync(ClavePedido, JsonSerializer.Serialize(UltimoPedido));
-        }
+        // Si el navegador no deja guardar, el carrito sigue en memoria y se informa con PersistenciaFallida (no se lanza).
+        var ok = await almacen.IntentarGuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
+        ok &= UltimoPedido is null
+            ? await almacen.IntentarEliminarAsync(ClavePedido)
+            : await almacen.IntentarGuardarAsync(ClavePedido, JsonSerializer.Serialize(UltimoPedido));
+        PersistenciaFallida = !ok;
     }
 
     private int _ultimoNumero;
@@ -518,7 +569,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     private sealed record LineaGuardada(ProductoDto Producto, int Cantidad, string? Observacion, decimal? PrecioAnterior = null);
 
-    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null, string? MesaAtencion = null, string? Comentario = null);
+    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null, string? MesaAtencion = null,
+        string? Comentario = null, Guid? ComensalId = null);
 }
 
 /// <summary>Resultado de copiar un pedido anterior al carrito.</summary>

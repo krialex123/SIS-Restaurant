@@ -34,11 +34,11 @@
                         </div>
                         @if (item.CambioPrecio)
                         {
-                            <div class="aviso-item precio-cambio" role="status">Precio actualizado: <s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → <b>@Moneda.Formato(item.Producto.Precio)</b> c/u</div>
+                            <div class="aviso-item precio-cambio" role="status">Precio por unidad actualizado: <span class="sin-corte"><s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → <b>@Moneda.Formato(item.Producto.Precio)</b></span></div>
                         }
                         @if (!item.Producto.Disponible)
                         {
-                            <div class="aviso-item">Ya no está disponible: quítalo para confirmar.</div>
+                            <AvisoNoDisponible Item="item" />
                         }
                         @if (item.Cantidad >= CarritoState.CantidadMaxima)
                         {
@@ -54,6 +54,11 @@
                 </div>
             }
         </div>
+
+        @if (Carrito.NoDisponibles.Count > 1)
+        {
+            <button type="button" class="btn sec retirar-agotados" @onclick="RetirarNoDisponibles">Retirar los @Carrito.NoDisponibles.Count platos no disponibles y conservar el resto</button>
+        }
 
         <div class="comentario-general">
             <label for="comentario-general">Comentario para caja <span class="help">(opcional)</span></label>
@@ -141,6 +146,15 @@
         await Task.Delay(300);
         _saliendo.Remove(item.Clave);
         Carrito.Quitar(item);
+    }
+
+    private void RetirarNoDisponibles()
+    {
+        var retiradas = Carrito.QuitarNoDisponibles();
+        if (retiradas.Count > 0)
+        {
+            Toast.Mostrar($"🧺 Retiramos {retiradas.Count} {(retiradas.Count == 1 ? "plato" : "platos")}. El resto de tu pedido se conserva.");
+        }
     }
 
     private async Task VolverAEscanearAsync()

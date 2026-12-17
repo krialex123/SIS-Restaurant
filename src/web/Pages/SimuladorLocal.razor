@@ -1,0 +1,311 @@
+@page "/demo"
+@inherits ComponenteSuscrito
+@inject IMesaService Mesas
+@inject IPedidoService Pedidos
+@inject IServiceProvider Servicios
+@inject ToastState Toast
+
+<PageTitle>Simulador del local · SIS-Restaurant</PageTitle>
+
+<div class="pagina-simple simulador">
+    <a class="volver" href="carta">← Volver a la carta</a>
+    <h1>Simulador del local 🧪 <span class="demo">DEMO</span></h1>
+    <p class="help">Esta pantalla NO es para el cliente: simula lo que harán el backend, el POS y cocina mientras sus servicios no existan. Todo ocurre en este navegador.</p>
+
+    @if (Mesa.Contexto is not { } mesa)
+    {
+        <div class="aviso" role="note">Escanea primero un QR de prueba para simular la atención, la disponibilidad y los cobros.</div>
+        <SinMesa MostrarTitulo="false" />
+    }
+    else
+    {
+        <section class="sim-bloque" aria-label="Atención de mesa">
+            <h2>1. Mesa, atención y comensales</h2>
+            <div class="resumen">
+                <div class="resumen-fila"><span>Mesa (identidad permanente)</span><b>@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2")</b></div>
+                <div class="resumen-fila"><span>Atención (SesionMesaId)</span><b>#@ContextoMesa.Corto(mesa.SesionMesaId)@if (_numeroAtencion > 0){<span> · atención n.º @_numeroAtencion</span>}</b></div>
+                <div class="resumen-fila"><span>Tú (SesionComensalId)</span><b>#@ContextoMesa.Corto(mesa.SesionComensalId) · @_comensales @(_comensales == 1 ? "comensal" : "comensales") en la atención</b></div>
+                <div class="resumen-fila"><span>Sesión</span><b>@(Mesa.SesionVigente ? "Vigente" : "Vencida")</b></div>
+            </div>
+            <div class="bloqueo-acciones sim-acciones">
+                <button type="button" class="btn sec" disabled="@(_simuladorMesa is null)" @onclick="OtroComensalAsync">👥 Simular otro comensal (otro celular)</button>
+                <button type="button" class="btn sec" disabled="@(_simuladorMesa is null)" @onclick="NuevaAtencionAsync">🔁 Cerrar atención en el POS y abrir una nueva</button>
+                <button type="button" class="btn sec" disabled="@(_simuladorMesa is null)" @onclick="RevocarAsync">🚫 Revocar el QR de esta mesa</button>
+                <button type="button" class="btn sec" disabled="@(_simuladorMesa is null)" @onclick="ReactivarAsync">♻️ Reactivar el QR</button>
+                <button type="button" class="btn sec" @onclick="VencerAsync">⏱️ Vencer mi sesión</button>
+            </div>
+        </section>
+
+        <section class="sim-bloque" aria-label="Disponibilidad de productos">
+            <h2>2. Disponibilidad (POS / cocina) · @mesa.Sede</h2>
+            @if (_bloqueos is null)
+            {
+                <p class="help">Los bloqueos solo se simulan con la carta simulada.</p>
+            }
+            else
+            {
+                <div class="sim-form">
+                    <label>Producto
+                        <select @bind="_productoId">
+                            @foreach (var p in Revalidacion.CartaDe(mesa.SucursalId)?.Productos ?? [])
+                            {
+                                <option value="@p.Id">@p.Nombre</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Modalidad
+                        <select @bind="_modalidad">
+                            @foreach (var m in Enum.GetValues<ModalidadBloqueo>())
+                            {
+                                <option value="@m">@TextosDisponibilidad.Etiqueta(m)</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_modalidad == ModalidadBloqueo.Temporal)
+                    {
+                        <label>Minutos <input type="number" min="1" max="600" @bind="_minutos" /></label>
+                    }
+                    <label>Motivo interno (solo personal) <input type="text" maxlength="80" @bind="_motivo" placeholder="Ej.: falta insumo" /></label>
+                    <button type="button" class="btn" @onclick="BloquearAsync">Bloquear</button>
+                </div>
+                @if (_vigentes.Count == 0)
+                {
+                    <p class="help">No hay productos bloqueados en esta sede.</p>
+                }
+                else
+                {
+                    <ul class="sim-lista">
+                        @foreach (var b in _vigentes)
+                        {
+                            <li>
+                                <span><b>@NombreProducto(b.ProductoId)</b> · @TextosDisponibilidad.Etiqueta(b.Modalidad)@if (b.HastaUtc is { } hasta){<span> hasta @hasta.ToLocalTime().ToString("dd/MM HH:mm")</span>}@if (!string.IsNullOrWhiteSpace(b.MotivoInterno)){<small class="help"> · motivo interno: @b.MotivoInterno</small>}</span>
+                                <button type="button" class="btn sec" @onclick="() => HabilitarAsync(b.ProductoId)">Habilitar</button>
+                            </li>
+                        }
+                    </ul>
+                }
+                <p class="help">El cliente ve el cambio sin recargar (aviso inmediato + consulta cada @((int)Servicios.GetRequiredService<MonitorDisponibilidad>().Intervalo.TotalSeconds) s). El motivo interno nunca llega a la carta del cliente. Los pedidos ya aceptados no cambian.</p>
+            }
+        </section>
+
+        <section class="sim-bloque" aria-label="Cobros en caja">
+            <h2>3. Caja (POS): cobros de esta atención</h2>
+            @if (_simuladorPedidos is null)
+            {
+                <p class="help">Los cobros solo se simulan con el servidor de pedidos simulado.</p>
+            }
+            else if (_pedidosAtencion.Count == 0)
+            {
+                <p class="help">Todavía no hay pedidos en esta atención.</p>
+            }
+            else
+            {
+                <ul class="sim-lista">
+                    @foreach (var p in _pedidosAtencion)
+                    {
+                        var propio = _comensalDe.TryGetValue(p.Id, out var c) && c == mesa.SesionComensalId;
+                        <li class="@(p.PendienteDePago ? "" : "cerrado")">
+                            <label>
+                                <input type="checkbox" disabled="@(!p.PendienteDePago)" checked="@_seleccion.Contains(p.Id)" @onchange="e => Elegir(p.Id, e)" />
+                                <b>@p.Numero</b> · comensal #@ContextoMesa.Corto(c)@(propio ? " (tú)" : "") · @TextosPedido.Estado(p.Estado) · @Moneda.Formato(p.Total)
+                            </label>
+                            <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</span>
+                        </li>
+                    }
+                </ul>
+                <div class="bloqueo-acciones sim-acciones">
+                    <button type="button" class="btn sec" @onclick="() => CobrarAsync(ModalidadPago.Individual)">💵 @ModalidadesPago.Etiqueta(ModalidadPago.Individual) (mis pedidos)</button>
+                    <button type="button" class="btn sec" disabled="@(_seleccion.Count == 0)" @onclick="() => CobrarAsync(ModalidadPago.Agrupado)">🧾 @ModalidadesPago.Etiqueta(ModalidadPago.Agrupado) (@_seleccion.Count)</button>
+                    <button type="button" class="btn sec" @onclick="() => CobrarAsync(ModalidadPago.MesaCompleta)">🍽️ @ModalidadesPago.Etiqueta(ModalidadPago.MesaCompleta)</button>
+                    <button type="button" class="btn sec" disabled title="@ModalidadesPago.Descripcion(ModalidadPago.Online)">💳 @ModalidadesPago.Etiqueta(ModalidadPago.Online) <span class="tag-proximo">Próximamente</span></button>
+                </div>
+            }
+            @if (_resultadoCobro is not null)
+            {
+                <p class="aviso" role="status">@_resultadoCobro</p>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private MesaServiceSimulado? _simuladorMesa;
+    private PedidoServiceSimulado? _simuladorPedidos;
+    private BloqueosProductoDemo? _bloqueos;
+    private int _comensales;
+    private int _numeroAtencion;
+    private Guid _productoId;
+    private ModalidadBloqueo _modalidad = ModalidadBloqueo.HastaFinDelDia;
+    private int _minutos = 30;
+    private string? _motivo;
+    private IReadOnlyList<BloqueoProducto> _vigentes = [];
+    private IReadOnlyList<PedidoDto> _pedidosAtencion = [];
+    private Dictionary<Guid, Guid?> _comensalDe = [];
+    private readonly HashSet<Guid> _seleccion = [];
+    private string? _resultadoCobro;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _simuladorMesa = Mesas as MesaServiceSimulado;
+        _simuladorPedidos = Pedidos as PedidoServiceSimulado;
+        _bloqueos = Servicios.GetService<BloqueosProductoDemo>();
+        await Envio.InicializarAsync();
+        if (Mesa.Contexto is { } mesa)
+        {
+            await Revalidacion.RevalidarAsync(mesa.SucursalId);
+            _productoId = Revalidacion.CartaDe(mesa.SucursalId)?.Productos.FirstOrDefault()?.Id ?? Guid.Empty;
+        }
+
+        await RefrescarAsync();
+    }
+
+    private async Task RefrescarAsync()
+    {
+        if (Mesa.Contexto is not { } mesa)
+        {
+            return;
+        }
+
+        if (_simuladorMesa is not null)
+        {
+            _comensales = await _simuladorMesa.ComensalesDeAtencionAsync(mesa);
+            _numeroAtencion = await _simuladorMesa.NumeroDeAtencionAsync(mesa);
+        }
+
+        if (_bloqueos is not null)
+        {
+            _vigentes = await _bloqueos.VigentesAsync(mesa.SucursalId);
+        }
+
+        if (_simuladorPedidos is not null && mesa.SesionMesaId is { } sesion)
+        {
+            _pedidosAtencion = await _simuladorPedidos.PedidosDeAtencionAsync(mesa.SucursalId, mesa.MesaId, sesion);
+            _comensalDe = [];
+            foreach (var p in _pedidosAtencion)
+            {
+                _comensalDe[p.Id] = await _simuladorPedidos.ComensalDeAsync(p.Id);
+            }
+
+            _seleccion.RemoveWhere(id => _pedidosAtencion.All(p => p.Id != id || !p.PendienteDePago));
+        }
+    }
+
+    private string NombreProducto(Guid id)
+        => Mesa.Contexto is { } m ? Revalidacion.CartaDe(m.SucursalId)?.Productos.FirstOrDefault(p => p.Id == id)?.Nombre ?? "Producto" : "Producto";
+
+    private async Task ValidarDeNuevoAsync(IdentidadComensal? identidad)
+    {
+        if (Mesa.Contexto is not { } mesa)
+        {
+            return;
+        }
+
+        var r = await Mesas.ValidarAsync(mesa.Token, identidad);
+        if (r.Contexto is { } nuevo)
+        {
+            Carrito.AsignarMesa(nuevo.Clave, nuevo.SesionComensalId);
+            await Mesa.EstablecerAsync(nuevo);
+        }
+        else
+        {
+            Toast.Mostrar("⚠️ " + MensajesQr.Titulo(r.Estado), esError: true);
+        }
+    }
+
+    private async Task OtroComensalAsync()
+    {
+        await ValidarDeNuevoAsync(null);
+        Toast.Mostrar($"👥 Ahora eres el comensal #{ContextoMesa.Corto(Mesa.Contexto?.SesionComensalId)} de la misma atención. Tu carrito empieza vacío.");
+        await RefrescarAsync();
+    }
+
+    private async Task NuevaAtencionAsync()
+    {
+        if (_simuladorMesa is null || Mesa.Contexto is not { } mesa)
+        {
+            return;
+        }
+
+        await _simuladorMesa.CerrarAtencionAsync(mesa.SucursalId, mesa.MesaId);
+        await ValidarDeNuevoAsync(Mesa.IdentidadPara(mesa.Token));
+        Toast.Mostrar($"🔁 Nueva atención #{ContextoMesa.Corto(Mesa.Contexto?.SesionMesaId)}: no hereda carrito, pedidos ni envíos de la anterior.");
+        await RefrescarAsync();
+    }
+
+    private async Task RevocarAsync()
+    {
+        if (_simuladorMesa is not null && Mesa.Contexto is { } mesa)
+        {
+            await _simuladorMesa.RevocarQrAsync(mesa.Token);
+            Toast.Mostrar("🚫 QR revocado: el siguiente envío desde esta mesa será rechazado.", esError: true);
+        }
+    }
+
+    private async Task ReactivarAsync()
+    {
+        if (_simuladorMesa is not null && Mesa.Contexto is { } mesa)
+        {
+            await _simuladorMesa.RestablecerQrAsync(mesa.Token);
+            Toast.Mostrar("♻️ QR reactivado.");
+        }
+    }
+
+    private async Task VencerAsync()
+    {
+        await Mesa.VencerSesionDemoAsync();
+        Toast.Mostrar("⏱️ Tu sesión de mesa venció (simulado).", esError: true);
+    }
+
+    private async Task BloquearAsync()
+    {
+        if (_bloqueos is null || Mesa.Contexto is not { } mesa || _productoId == Guid.Empty)
+        {
+            return;
+        }
+
+        await _bloqueos.BloquearAsync(mesa.SucursalId, _productoId, _modalidad, TimeSpan.FromMinutes(Math.Clamp(_minutos, 1, 600)), _motivo);
+        Toast.Mostrar($"🔒 {NombreProducto(_productoId)}: {TextosDisponibilidad.Etiqueta(_modalidad)}");
+        await RefrescarAsync();
+    }
+
+    private async Task HabilitarAsync(Guid productoId)
+    {
+        if (_bloqueos is not null && Mesa.Contexto is { } mesa)
+        {
+            await _bloqueos.HabilitarAsync(mesa.SucursalId, productoId);
+            Toast.Mostrar($"✅ {NombreProducto(productoId)} habilitado");
+            await RefrescarAsync();
+        }
+    }
+
+    private void Elegir(Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            _seleccion.Add(id);
+        }
+        else
+        {
+            _seleccion.Remove(id);
+        }
+    }
+
+    private async Task CobrarAsync(ModalidadPago modalidad)
+    {
+        if (_simuladorPedidos is null || Mesa.Contexto is not { SesionMesaId: { } sesion } mesa)
+        {
+            return;
+        }
+
+        var ids = modalidad == ModalidadPago.Agrupado ? _seleccion.ToList() : [];
+        var r = await _simuladorPedidos.RegistrarCobroAsync(
+            new SolicitudCobro(mesa.SucursalId, mesa.MesaId, sesion, modalidad, ids,
+                modalidad == ModalidadPago.Individual ? mesa.SesionComensalId : null),
+            Guid.NewGuid().ToString());
+        _resultadoCobro = r.Estado == EstadoCobro.Registrado
+            ? $"✅ {r.CobroNumero}: {ModalidadesPago.Etiqueta(modalidad)} por {Moneda.Formato(r.Total)} ({r.PedidoIds!.Count} {(r.PedidoIds.Count == 1 ? "pedido" : "pedidos")})."
+            : $"⚠️ {r.Mensaje}";
+        _seleccion.Clear();
+        await RefrescarAsync();
+    }
+}

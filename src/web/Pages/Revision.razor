@@ -23,11 +23,37 @@ else
             <div class="resumen-fila"><span>Mesa</span><b>@mesa.Numero.ToString("D2") @if (Integracion.MesaSimulada){<span class="demo">DEMO</span>}</b></div>
         </div>
 
+        @if (Envio.AlmacenNoDisponible)
+        {
+            <div class="aviso bloqueo almacen" role="alert">
+                <b>💾 Este navegador no deja guardar datos</b>
+                <p>Sin ese respaldo no podemos evitar duplicados si se corta la conexión, así que no enviaremos pedidos desde aquí. Habilita el almacenamiento del sitio (o sal del modo privado) o pide ayuda al personal.</p>
+            </div>
+        }
+
+        @if (Envio.PendientesDeOtrasAtenciones.Count > 0)
+        {
+            <div class="aviso otra-atencion" role="note">
+                <b>🗂️ Tienes un envío pendiente de otra mesa o atención</b>
+                <p>Lo conservamos aparte y no se reintenta solo para no mezclarlo con esta atención. Puedes verificarlo en <a href="pedidos">Mis pedidos</a>.</p>
+            </div>
+        }
+
+        @if (_sesionError is not null)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🔒 No se registró el pedido</b>
+                <p>@_sesionError</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="VolverAEscanearAsync">Volver a escanear</button></div>
+            </div>
+        }
+
         @if (Envio.Pendiente is { } pendiente)
         {
             <div class="aviso bloqueo verificando" role="status" aria-live="polite">
                 <b>⏳ Estamos verificando tu pedido</b>
                 <p>@EnvioPedidoState.MensajeVerificando</p>
+                <p class="help">Si cerraste el navegador, recargaste la página o se cortó la conexión, lo verificamos solo al volver a esta pantalla.</p>
                 <p class="help">Referencia del envío: <code>@pendiente.ClaveIdempotencia[..8]</code> · @Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
                 <div class="bloqueo-acciones">
                     <button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="ReintentarAsync">@(Envio.Enviando ? "Verificando…" : "Reintentar ahora")</button>
@@ -70,7 +96,7 @@ else
                             @if (item.Observacion is not null){<small> · 📝 @item.Observacion</small>}
                             @if (item.CambioPrecio)
                             {
-                                <small class="precio-cambio"><br />Precio anterior <s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → nuevo <b>@Moneda.Formato(item.Producto.Precio)</b> c/u</small>
+                                <small class="precio-cambio linea-precio">Precio por unidad: <span class="sin-corte"><s>@Moneda.Formato(item.PrecioAnterior!.Value)</s> → <b>@Moneda.Formato(item.Producto.Precio)</b></span></small>
                             }
                         </span>
                         <b>@Moneda.Formato(item.Subtotal)</b>
@@ -98,7 +124,15 @@ else
                     </div>
                     break;
                 case MotivoBloqueo.ProductosNoDisponibles:
-                    <div class="aviso bloqueo" role="alert"><b>⛔ Hay platos agotados</b><p>@ReglasConfirmacion.Mensaje(motivo)</p><div class="bloqueo-acciones"><a class="btn sec" href="carrito">Quitar en el carrito</a></div></div>
+                    <div class="aviso bloqueo" role="alert">
+                        <b>⛔ @TextosDisponibilidad.Titulo</b>
+                        <p>@ReglasConfirmacion.Mensaje(motivo)</p>
+                        <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="RetirarNoDisponibles">Retirar solo los no disponibles</button></div>
+                    </div>
+                    @foreach (var item in Carrito.NoDisponibles)
+                    {
+                        <AvisoNoDisponible @key="item.Clave" Item="item" />
+                    }
                     break;
                 case MotivoBloqueo.SinMesa:
                 case MotivoBloqueo.SesionVencida:
@@ -120,7 +154,7 @@ else
 
             @if (_error is not null)
             {
-                <div class="aviso bloqueo" role="alert"><b>No se registró el pedido</b><p>@_error</p></div>
+                <div class="aviso bloqueo" role="alert"><b>@(_sinRespaldo ? "💾 No enviamos tu pedido" : "No se registró el pedido")</b><p>@_error</p></div>
             }
 
             <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Enviando)" @onclick="ConfirmarAsync">
@@ -136,6 +170,8 @@ else
 
     private static string Unidades(int n) => n == 1 ? "1 unidad" : $"{n} unidades";
     private string? _error;
+    private string? _sesionError;
+    private bool _sinRespaldo;
 
     protected override async Task OnInitializedAsync()
     {
@@ -145,10 +181,12 @@ else
             return;
         }
 
-        // Al recargar con un envío sin respuesta, se verifica solo (misma clave: no duplica).
+        // Al recargar con un envío sin respuesta de ESTA atención, se verifica solo (misma clave: no duplica).
+        // Los envíos de otra mesa, atención o comensal nunca se reintentan automáticamente.
         if (Envio.Pendiente is not null)
         {
-            await ReintentarAsync();
+            _error = null;
+            Manejar(await Envio.ReintentarAsync(automatico: true));
             return;
         }
 
@@ -158,6 +196,8 @@ else
     private async Task ConfirmarAsync()
     {
         _error = null;
+        _sesionError = null;
+        _sinRespaldo = false;
         _cambios = null;
         Manejar(await Envio.ConfirmarAsync());
     }
@@ -183,8 +223,12 @@ else
                 _cambios = r.Cambios;
                 break;
             case EstadoConfirmacion.SesionInvalida:
-                _error = r.Mensaje;
+                _sesionError = r.Mensaje;
                 Mesa.Revisar();
+                break;
+            case EstadoConfirmacion.SinRespaldo:
+                _sinRespaldo = true;
+                _error = r.Mensaje;
                 break;
             case EstadoConfirmacion.Rechazado:
                 _error = r.Mensaje;
@@ -192,6 +236,15 @@ else
             case EstadoConfirmacion.Bloqueado when r.Motivo != MotivoBloqueo.Ninguno:
                 Toast.Mostrar("⚠️ " + r.Mensaje, esError: true);
                 break;
+        }
+    }
+
+    private void RetirarNoDisponibles()
+    {
+        var retiradas = Carrito.QuitarNoDisponibles();
+        if (retiradas.Count > 0)
+        {
+            Toast.Mostrar($"🧺 Retiramos {string.Join(", ", retiradas.Select(r => r.Producto.Nombre))}. El resto de tu pedido se conserva.");
         }
     }
 

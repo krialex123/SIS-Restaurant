@@ -20,6 +20,12 @@ public interface IPedidoService
     Task<ResultadoEnvioPedido> EnviarAsync(ContextoMesa contexto, SolicitudPedido solicitud, string claveIdempotencia,
         CancellationToken ct = default);
 
-    /// <summary>Pedido propio de esa sesión de mesa y comensal; null si no existe o es de otra persona o mesa.</summary>
+    /// <summary>Pedido propio de esa sesión de mesa y comensal; null si no existe o es de otra persona, atención o mesa.</summary>
     Task<PedidoDto?> ConsultarAsync(ContextoMesa contexto, Guid sesionComensalId, Guid pedidoId, CancellationToken ct = default);
+
+    /// <summary>
+    /// PROPUESTA (GET /api/v1/public/pedidos): pedidos propios del comensal en la atención vigente, con su estado y pago.
+    /// Nunca devuelve pedidos de otros comensales de la mesa.
+    /// </summary>
+    Task<IReadOnlyList<PedidoDto>> ListarPropiosAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default);
 }

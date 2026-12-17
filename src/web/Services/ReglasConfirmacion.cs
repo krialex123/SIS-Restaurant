@@ -32,6 +32,12 @@ public enum MotivoBloqueo
 
     /// <summary>Entrega 2: hay un envío sin respuesta. Hay que resolverlo (reintentar) antes de iniciar otro.</summary>
     EnvioEnVerificacion,
+
+    /// <summary>Revisión PR #32: el navegador no puede conservar la clave de reintento; enviar sin respaldo podría duplicar.</summary>
+    AlmacenNoDisponible,
+
+    /// <summary>Revisión PR #32: cambió la mesa, la atención o el comensal mientras se preparaba o verificaba el envío.</summary>
+    ContextoCambiado,
 }
 
 /// <summary>
@@ -118,10 +124,12 @@ public static class ReglasConfirmacion
         MotivoBloqueo.CartaSinRevalidar => "Revisando la carta y los precios…",
         MotivoBloqueo.SinConexion => "No pudimos revisar la carta por un problema de conexión. Tu carrito se conserva; reintenta para poder confirmar.",
         MotivoBloqueo.RestauranteNoDisponible => "El restaurante no está recibiendo pedidos en este momento. Tu carrito se conserva.",
-        MotivoBloqueo.ProductosNoDisponibles => "Quita los productos que ya no están disponibles para confirmar.",
+        MotivoBloqueo.ProductosNoDisponibles => "Algún plato de tu pedido ya no está disponible. Retíralo (el resto de tu pedido se conserva) o elige otro plato de la carta.",
         MotivoBloqueo.MedioPagoNoHabilitado => "Elige un medio de pago disponible.",
         MotivoBloqueo.CambiosDePrecioSinConfirmar => "Cambió el precio de algún plato. Revisa el precio anterior y el nuevo y acéptalos para confirmar.",
         MotivoBloqueo.EnvioEnVerificacion => EnvioPedidoState.MensajeVerificando,
+        MotivoBloqueo.AlmacenNoDisponible => EnvioPedidoState.MensajeSinRespaldo,
+        MotivoBloqueo.ContextoCambiado => EnvioPedidoState.MensajeOtraAtencion,
         _ => "",
     };
 }

@@ -45,7 +45,7 @@ public sealed class AjustesCartaDemo(ISesionAlmacen almacen)
         await CargarAsync();
         var lote = _ajustes.Count == 0 ? 1 : _ajustes.Max(a => a.Lote) + 1;
         _ajustes.AddRange(cambios.Select(c => new Ajuste(sucursalId, c.ProductoId, c.Precio, c.Disponible, lote)));
-        await almacen.GuardarAsync(Clave, JsonSerializer.Serialize(_ajustes));
+        await almacen.IntentarGuardarAsync(Clave, JsonSerializer.Serialize(_ajustes));
     }
 
     private async Task CargarAsync()
@@ -58,7 +58,7 @@ public sealed class AjustesCartaDemo(ISesionAlmacen almacen)
         _cargado = true;
         try
         {
-            var json = await almacen.LeerAsync(Clave);
+            var (_, json) = await almacen.IntentarLeerAsync(Clave);
             _ajustes = string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<Ajuste>>(json) ?? [];
         }
         catch (JsonException)

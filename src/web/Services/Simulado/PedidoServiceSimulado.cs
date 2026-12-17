@@ -12,8 +12,12 @@ namespace SisRestaurant.Web.Services;
 /// la carta, la disponibilidad del restaurante y de cada plato; recalcula el total con los precios vigentes; respeta la
 /// Idempotency-Key (misma clave y contenido devuelve el mismo pedido; otro contenido, conflicto) y solo muestra pedidos
 /// de la misma sesión de mesa y comensal.</para>
-/// <para>Estados simulados por tiempo (cada <c>paso</c>): Enviado, Aceptado, En preparación, Listo, Entregado y, un paso
-/// después, pago registrado en caja. Mesa 07 (demo-caja-rechaza): rechazado tras un paso. Ver <see cref="EscenarioPedidoDemo"/>.</para>
+/// <para>Estados simulados por tiempo (cada <c>paso</c>): Enviado, Aceptado, En preparación, Listo y Entregado. Mesa 07
+/// (demo-caja-rechaza): rechazado tras un paso. Ver <see cref="EscenarioPedidoDemo"/>.</para>
+/// <para>Revisión del PR #32: la sesión se valida contra la atención vigente (<see cref="IMesaService.VerificarSesionAsync"/>);
+/// la recuperación por Idempotency-Key solo devuelve el pedido a la misma mesa, atención y comensal; el pago ya NO se simula por
+/// tiempo: lo registra el POS con <see cref="RegistrarCobroAsync"/> (individual, agrupado o mesa completa; en línea, deshabilitado)
+/// y un pedido nunca se cobra dos veces.</para>
 /// </summary>
 public sealed class PedidoServiceSimulado(
     ISesionAlmacen almacen,
@@ -26,7 +30,8 @@ public sealed class PedidoServiceSimulado(
     public const string Clave = "sisweb.demo.servidor-pedidos";
     public static readonly TimeSpan PasoPorDefecto = TimeSpan.FromSeconds(15);
     public const decimal AumentoDemo = 2.00m;
-    public const string MotivoRechazoDemo = "Caja no pudo atender la solicitud: un plato se agotó en cocina (DEMO).";
+    /// <summary>Motivo que ve el cliente: amable y sin detalles internos de caja o cocina.</summary>
+    public const string MotivoRechazoDemo = "El restaurante no pudo atender tu pedido en este momento. No se te cobrará nada (DEMO).";
 
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
     private readonly TimeSpan _paso = paso is { } p && p > TimeSpan.Zero ? p : PasoPorDefecto;
@@ -43,24 +48,32 @@ public sealed class PedidoServiceSimulado(
         var servidor = await CargarAsync();
         var contenido = JsonSerializer.Serialize(solicitud);
 
-        // 1. Idempotency-Key: un reintento devuelve el pedido ya registrado, sin crear otro.
+        // 1. Idempotency-Key: un reintento devuelve el pedido ya registrado, sin crear otro. Antes de devolver cualquier dato se
+        //    comprueba que quien pregunta sea la misma mesa, atención y comensal que lo registró.
         if (servidor.Pedidos.FirstOrDefault(x => x.ClaveIdempotencia == claveIdempotencia) is { } previo)
         {
+            if (previo.MesaClave != contexto.ClaveMesa || previo.SesionMesaId != contexto.SesionMesaId
+                || previo.SesionMesaId != solicitud.SesionMesaId || previo.SesionComensalId != solicitud.SesionComensalId
+                || (contexto.SesionComensalId is { } propio && propio != solicitud.SesionComensalId))
+            {
+                return new ResultadoEnvioPedido(EstadoEnvio.NoAutorizado,
+                    Mensaje: "No pudimos verificar ese pedido con tu sesión de mesa. Pide ayuda al personal.");
+            }
+
             return previo.Contenido == contenido
-                ? new ResultadoEnvioPedido(EstadoEnvio.Registrado, Calcular(previo), Repetido: true)
+                ? new ResultadoEnvioPedido(EstadoEnvio.Registrado, Calcular(previo, servidor), Repetido: true)
                 : new ResultadoEnvioPedido(EstadoEnvio.ConflictoIdempotencia,
                     Mensaje: "La clave de reintento ya se usó con otro contenido.");
         }
 
-        // 2. Sesión: el QR se vuelve a validar y la sesión debe seguir vigente y ser la de esa mesa.
-        var qr = await mesas.ValidarAsync(contexto.Token, ct);
-        if (qr.Estado != EstadoQr.Valido || qr.Contexto is not { } vigente || vigente.MesaId != contexto.MesaId
-            || vigente.SucursalId != contexto.SucursalId || !contexto.Vigente(_reloj.GetUtcNow())
-            || contexto.SesionMesaId is null || solicitud.SesionMesaId != contexto.SesionMesaId
-            || solicitud.SesionComensalId == Guid.Empty)
+        // 2. Sesión: debe ser la atención vigente de esa mesa (no vencida, QR activo, comensal de esa atención).
+        var sesion = contexto.SesionMesaId is null || solicitud.SesionMesaId != contexto.SesionMesaId
+                     || (contexto.SesionComensalId is { } comensal && comensal != solicitud.SesionComensalId)
+            ? EstadoSesionMesa.SinSesion
+            : await mesas.VerificarSesionAsync(contexto, solicitud.SesionComensalId, ct);
+        if (sesion != EstadoSesionMesa.Vigente)
         {
-            return new ResultadoEnvioPedido(EstadoEnvio.SesionInvalida,
-                Mensaje: qr.Estado == EstadoQr.Revocado ? MensajesQr.Titulo(EstadoQr.Revocado) : MensajesQr.EnvioBloqueado);
+            return new ResultadoEnvioPedido(EstadoEnvio.SesionInvalida, Mensaje: MensajesQr.Sesion(sesion), Sesion: sesion);
         }
 
         // 3. Reglas del contenido. Nada se recorta: si algo no cumple, se rechaza todo.
@@ -73,7 +86,7 @@ public sealed class PedidoServiceSimulado(
         var escenario = MesaServiceSimulado.EscenarioDe(contexto.MesaId);
         var cartaActual = await catalogo.ObtenerCartaSinCacheAsync(contexto.SucursalId, ct);
         if (escenario == EscenarioPedidoDemo.CambiaPrecio && ajustes is not null
-            && servidor.CambiosAplicados.Add(contexto.SesionMesaId.Value))
+            && servidor.CambiosAplicados.Add(solicitud.SesionMesaId))
         {
             var distintos = solicitud.Lineas.Select(l => l.ProductoId).Distinct().ToList();
             var cambios = new List<(Guid, decimal?, bool?)>();
@@ -137,8 +150,8 @@ public sealed class PedidoServiceSimulado(
             MotivoRechazo: null,
             Comentario: solicitud.Comentario,
             Lineas: lineas);
-        var registrado = new PedidoRegistrado(pedido, claveIdempotencia, contenido, contexto.SesionMesaId.Value,
-            solicitud.SesionComensalId, contexto.Clave, escenario);
+        var registrado = new PedidoRegistrado(pedido, claveIdempotencia, contenido, solicitud.SesionMesaId,
+            solicitud.SesionComensalId, contexto.ClaveMesa, escenario, contexto.MesaId);
         servidor.Pedidos.Add(registrado);
         await GuardarAsync();
 
@@ -148,7 +161,7 @@ public sealed class PedidoServiceSimulado(
             throw new HttpRequestException("Simulación: se perdió la respuesta del servidor (el pedido sí se registró).");
         }
 
-        return new ResultadoEnvioPedido(EstadoEnvio.Registrado, Calcular(registrado));
+        return new ResultadoEnvioPedido(EstadoEnvio.Registrado, Calcular(registrado, servidor));
     }
 
     public async Task<PedidoDto?> ConsultarAsync(ContextoMesa contexto, Guid sesionComensalId, Guid pedidoId,
@@ -158,11 +171,130 @@ public sealed class PedidoServiceSimulado(
         var registrado = servidor.Pedidos.FirstOrDefault(x => x.Pedido.Id == pedidoId);
 
         // Solo pedidos propios: misma mesa, misma sesión de mesa y mismo comensal.
-        return registrado is not null && registrado.MesaClave == contexto.Clave
-               && registrado.SesionMesaId == contexto.SesionMesaId && registrado.SesionComensalId == sesionComensalId
-            ? Calcular(registrado)
-            : null;
+        return registrado is not null && EsPropio(registrado, contexto, sesionComensalId) ? Calcular(registrado, servidor) : null;
     }
+
+    public async Task<IReadOnlyList<PedidoDto>> ListarPropiosAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default)
+    {
+        var servidor = await CargarAsync();
+        return servidor.Pedidos.Where(r => EsPropio(r, contexto, sesionComensalId))
+            .OrderByDescending(r => r.Pedido.RegistradoUtc)
+            .Select(r => Calcular(r, servidor))
+            .ToList();
+    }
+
+    /// <summary>
+    /// SOLO POS (simulado): todos los pedidos de una atención, de todos los comensales. La web del cliente nunca lo usa.
+    /// </summary>
+    public async Task<IReadOnlyList<PedidoDto>> PedidosDeAtencionAsync(Guid sucursalId, Guid mesaId, Guid sesionMesaId)
+    {
+        var servidor = await CargarAsync();
+        return servidor.Pedidos
+            .Where(r => r.Pedido.SucursalId == sucursalId && r.MesaId == mesaId && r.SesionMesaId == sesionMesaId)
+            .OrderBy(r => r.Pedido.RegistradoUtc)
+            .Select(r => Calcular(r, servidor))
+            .ToList();
+    }
+
+    /// <summary>SOLO POS (simulado): comensal que registró un pedido (para agrupar la cuenta en la pantalla de caja).</summary>
+    public async Task<Guid?> ComensalDeAsync(Guid pedidoId)
+        => (await CargarAsync()).Pedidos.FirstOrDefault(r => r.Pedido.Id == pedidoId)?.SesionComensalId;
+
+    /// <summary>
+    /// SIMULA el cobro desde el POS (POST /api/v1/pos/cobros, PROPUESTA). Reglas:
+    /// <list type="bullet">
+    /// <item>Individual: pedidos del comensal indicado (todos sus pendientes si no se eligen).</item>
+    /// <item>Agrupado: los pedidos elegidos, de uno o varios comensales de la misma atención.</item>
+    /// <item>Mesa completa: todos los consumos pendientes de la atención.</item>
+    /// <item>En línea: deshabilitado hasta integrar una pasarela.</item>
+    /// <item>Un pedido rechazado no se cobra; uno ya cobrado no se cobra otra vez (<see cref="EstadoCobro.YaCobrado"/>).</item>
+    /// <item>La misma Idempotency-Key devuelve el mismo cobro (un doble clic en caja no cobra dos veces).</item>
+    /// </list>
+    /// </summary>
+    public async Task<ResultadoCobro> RegistrarCobroAsync(SolicitudCobro solicitud, string claveIdempotencia)
+    {
+        var servidor = await CargarAsync();
+        if (!ModalidadesPago.Habilitada(solicitud.Modalidad))
+        {
+            return new ResultadoCobro(EstadoCobro.ModalidadNoHabilitada,
+                Mensaje: "El pago en línea estará disponible cuando se integre la pasarela de pagos.");
+        }
+
+        var contenido = JsonSerializer.Serialize(solicitud);
+        if (servidor.Cobros.FirstOrDefault(c => c.ClaveIdempotencia == claveIdempotencia) is { } previo)
+        {
+            return previo.Contenido == contenido
+                ? new ResultadoCobro(EstadoCobro.Registrado, previo.Numero, previo.Total, previo.PedidoIds, Repetido: true)
+                : new ResultadoCobro(EstadoCobro.Invalido, Mensaje: "La clave de reintento del cobro ya se usó con otro contenido.");
+        }
+
+        var atencion = servidor.Pedidos
+            .Where(r => r.Pedido.SucursalId == solicitud.SucursalId && r.MesaId == solicitud.MesaId && r.SesionMesaId == solicitud.SesionMesaId)
+            .ToList();
+        List<PedidoRegistrado> seleccion;
+        switch (solicitud.Modalidad)
+        {
+            case ModalidadPago.Individual:
+                if (solicitud.SesionComensalId is not { } comensal)
+                {
+                    return new ResultadoCobro(EstadoCobro.Invalido, Mensaje: "El pago individual necesita el comensal que paga.");
+                }
+
+                if (solicitud.PedidoIds.Count == 0)
+                {
+                    seleccion = atencion.Where(r => r.SesionComensalId == comensal && Calcular(r, servidor).PendienteDePago).ToList();
+                }
+                else
+                {
+                    seleccion = atencion.Where(r => solicitud.PedidoIds.Contains(r.Pedido.Id)).ToList();
+                    if (seleccion.Count != solicitud.PedidoIds.Distinct().Count() || seleccion.Any(r => r.SesionComensalId != comensal))
+                    {
+                        return new ResultadoCobro(EstadoCobro.Invalido, Mensaje: "En el pago individual solo se cobran pedidos de ese comensal.");
+                    }
+                }
+
+                break;
+            case ModalidadPago.Agrupado:
+                seleccion = atencion.Where(r => solicitud.PedidoIds.Contains(r.Pedido.Id)).ToList();
+                if (solicitud.PedidoIds.Count == 0 || seleccion.Count != solicitud.PedidoIds.Distinct().Count())
+                {
+                    return new ResultadoCobro(EstadoCobro.Invalido, Mensaje: "Elige pedidos de esta misma atención para la cuenta agrupada.");
+                }
+
+                break;
+            default:
+                seleccion = atencion.Where(r => Calcular(r, servidor).PendienteDePago).ToList();
+                break;
+        }
+
+        var calculados = seleccion.Select(r => Calcular(r, servidor)).ToList();
+        if (calculados.FirstOrDefault(p => p.EstadoPago == EstadoPago.Pagado) is { } cobrado)
+        {
+            return new ResultadoCobro(EstadoCobro.YaCobrado,
+                Mensaje: $"El pedido {cobrado.Numero} ya fue cobrado ({cobrado.CobroNumero}). No se registra un segundo cobro.");
+        }
+
+        if (calculados.FirstOrDefault(p => p.Estado == EstadoPedido.Rechazado) is { } rechazado)
+        {
+            return new ResultadoCobro(EstadoCobro.PedidoNoCobrable, Mensaje: $"El pedido {rechazado.Numero} fue rechazado: no se cobra.");
+        }
+
+        if (calculados.Count == 0)
+        {
+            return new ResultadoCobro(EstadoCobro.SinPedidosPendientes, Mensaje: "No hay consumos pendientes de pago.");
+        }
+
+        servidor.UltimoCobro++;
+        var cobro = new CobroRegistrado($"COBRO-{servidor.UltimoCobro:D4}", claveIdempotencia, contenido, solicitud.Modalidad,
+            calculados.Select(p => p.Id).ToList(), calculados.Sum(p => p.Total), _reloj.GetUtcNow());
+        servidor.Cobros.Add(cobro);
+        await GuardarAsync();
+        return new ResultadoCobro(EstadoCobro.Registrado, cobro.Numero, cobro.Total, cobro.PedidoIds);
+    }
+
+    private static bool EsPropio(PedidoRegistrado r, ContextoMesa contexto, Guid sesionComensalId)
+        => r.MesaClave == contexto.ClaveMesa && r.SesionMesaId == contexto.SesionMesaId && r.SesionComensalId == sesionComensalId
+           && sesionComensalId != Guid.Empty && (contexto.SesionComensalId is null || contexto.SesionComensalId == sesionComensalId);
 
     private static string? Validar(SolicitudPedido s)
     {
@@ -189,9 +321,13 @@ public sealed class PedidoServiceSimulado(
         return MediosPago.EstaHabilitado(s.MedioPago) ? null : "El medio de pago no está habilitado. Se paga en caja.";
     }
 
-    /// <summary>Estado según el tiempo transcurrido (simulación de caja y cocina).</summary>
-    private PedidoDto Calcular(PedidoRegistrado r)
+    /// <summary>
+    /// Estado según el tiempo transcurrido (simulación de caja y cocina) y pago según los cobros registrados por el POS.
+    /// Las líneas y precios del pedido NO se recalculan: un bloqueo o cambio de precio posterior no altera un pedido aceptado.
+    /// </summary>
+    private PedidoDto Calcular(PedidoRegistrado r, Servidor servidor)
     {
+        var cobro = servidor.Cobros.FirstOrDefault(c => c.PedidoIds.Contains(r.Pedido.Id));
         var pasos = (int)Math.Floor((_reloj.GetUtcNow() - r.Pedido.RegistradoUtc) / _paso);
         if (r.Escenario == EscenarioPedidoDemo.CajaRechaza)
         {
@@ -206,7 +342,16 @@ public sealed class PedidoServiceSimulado(
             3 => EstadoPedido.Listo,
             _ => EstadoPedido.Entregado,
         };
-        return r.Pedido with { Estado = estado, EstadoPago = pasos >= 5 ? EstadoPago.Pagado : EstadoPago.PendienteEnCaja };
+        return cobro is null
+            ? r.Pedido with { Estado = estado, EstadoPago = EstadoPago.PendienteEnCaja }
+            : r.Pedido with
+            {
+                Estado = estado,
+                EstadoPago = EstadoPago.Pagado,
+                ModalidadCobro = cobro.Modalidad,
+                CobroNumero = cobro.Numero,
+                PagadoUtc = cobro.RegistradoUtc,
+            };
     }
 
     private async Task<Servidor> CargarAsync()
@@ -218,7 +363,7 @@ public sealed class PedidoServiceSimulado(
 
         try
         {
-            var json = await almacen.LeerAsync(Clave);
+            var (_, json) = await almacen.IntentarLeerAsync(Clave);
             _servidor = string.IsNullOrWhiteSpace(json) ? new Servidor() : JsonSerializer.Deserialize<Servidor>(json) ?? new Servidor();
         }
         catch (JsonException)
@@ -229,7 +374,8 @@ public sealed class PedidoServiceSimulado(
         return _servidor;
     }
 
-    private Task GuardarAsync() => almacen.GuardarAsync(Clave, JsonSerializer.Serialize(_servidor));
+    /// <summary>Simulación del servidor: si el navegador no deja guardar, sigue en memoria mientras la pestaña esté abierta.</summary>
+    private Task<bool> GuardarAsync() => almacen.IntentarGuardarAsync(Clave, JsonSerializer.Serialize(_servidor));
 
     private sealed record PedidoRegistrado(
         PedidoDto Pedido,
@@ -238,7 +384,17 @@ public sealed class PedidoServiceSimulado(
         Guid SesionMesaId,
         Guid SesionComensalId,
         string MesaClave,
-        EscenarioPedidoDemo Escenario);
+        EscenarioPedidoDemo Escenario,
+        Guid MesaId = default);
+
+    private sealed record CobroRegistrado(
+        string Numero,
+        string ClaveIdempotencia,
+        string Contenido,
+        ModalidadPago Modalidad,
+        List<Guid> PedidoIds,
+        decimal Total,
+        DateTimeOffset RegistradoUtc);
 
     private sealed class Servidor
     {
@@ -248,5 +404,9 @@ public sealed class PedidoServiceSimulado(
 
         /// <summary>Sesiones de mesa en las que ya se aplicó el cambio de precio de la demo.</summary>
         public HashSet<Guid> CambiosAplicados { get; set; } = [];
+
+        public List<CobroRegistrado> Cobros { get; set; } = [];
+
+        public int UltimoCobro { get; set; }
     }
 }
