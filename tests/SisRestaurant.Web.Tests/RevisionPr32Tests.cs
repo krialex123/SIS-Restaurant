@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using SisRestaurant.Web.Models;
 using SisRestaurant.Web.Services;
 using Xunit;
@@ -42,12 +43,12 @@ internal sealed class LocalSimulado
 {
     public static readonly TimeSpan Paso = TimeSpan.FromSeconds(15);
 
-    public LocalSimulado(DateTimeOffset? inicio = null)
+    public LocalSimulado(DateTimeOffset? inicio = null, ConfiguracionDiaOperativo? diaOperativo = null)
     {
         // 17/12/2026 15:00 en Lima (UTC-5).
         Reloj = new RelojFalso(inicio ?? new DateTimeOffset(2026, 12, 17, 20, 0, 0, TimeSpan.Zero));
         Ajustes = new AjustesCartaDemo(AlmacenServidor);
-        Bloqueos = new BloqueosProductoDemo(AlmacenServidor, Reloj);
+        Bloqueos = new BloqueosProductoDemo(AlmacenServidor, Reloj, diaOperativo);
         Catalogo = new CatalogoConmutable(new CatalogoServiceSimulado(Soporte.Cliente(Soporte.ServidorDemo()), null, Ajustes, Bloqueos));
         Mesas = new MesaServiceSimulado(Reloj, null, AlmacenServidor);
         Servidor = new PedidoServiceSimulado(AlmacenServidor, Catalogo, Mesas, Reloj, Paso, Ajustes);
@@ -77,20 +78,22 @@ internal sealed class LocalSimulado
 /// <summary>Un celular con la web abierta: su propio sessionStorage, carrito, mesa, envío y monitor de disponibilidad.</summary>
 internal sealed class Celular
 {
-    private Celular(LocalSimulado local, AlmacenFallible? almacen)
+    private Celular(LocalSimulado local, AlmacenFallible? almacen, AlmacenLocalMemoria? almacenLocal)
     {
         Local = local;
         Almacen = almacen ?? new AlmacenFallible(new SesionAlmacenMemoria());
+        AlmacenLocal = almacenLocal ?? new AlmacenLocalMemoria();
         Pedidos = new PedidoServiceEspia(local.Servidor, Almacen);
         Carrito = new CarritoState(Almacen);
-        Mesa = new MesaState(Almacen, local.Reloj);
+        Mesa = new MesaState(Almacen, local.Reloj, AlmacenLocal);
         Revalidacion = new RevalidacionCartaState(local.Catalogo, Carrito);
-        Envio = new EnvioPedidoState(Almacen, Pedidos, Carrito, Mesa, Revalidacion, local.Reloj);
+        Envio = new EnvioPedidoState(Almacen, Pedidos, Carrito, Mesa, Revalidacion, local.Reloj, AlmacenLocal);
         Monitor = new MonitorDisponibilidad(Revalidacion, Carrito, TimeSpan.FromHours(6), local.Bloqueos, local.Reloj);
     }
 
     public LocalSimulado Local { get; }
     public AlmacenFallible Almacen { get; }
+    public AlmacenLocalMemoria AlmacenLocal { get; }
     public PedidoServiceEspia Pedidos { get; }
     public CarritoState Carrito { get; }
     public MesaState Mesa { get; }
@@ -101,22 +104,40 @@ internal sealed class Celular
 
     public static async Task<Celular> CrearAsync(LocalSimulado local, string token)
     {
-        var celular = new Celular(local, null);
+        var celular = new Celular(local, null, null);
         await celular.IniciarAsync();
         await celular.EscanearAsync(token);
         return celular;
     }
 
-    /// <summary>Recargar la página (o reabrir la pestaña): mismo sessionStorage, objetos nuevos. Como MainLayout.</summary>
+    /// <summary>Recargar la página (F5): se conserva sessionStorage y localStorage, objetos nuevos. Como MainLayout.</summary>
     public async Task<Celular> RecargarAsync()
     {
-        var celular = new Celular(Local, Almacen);
+        var celular = new Celular(Local, Almacen, AlmacenLocal);
         await celular.IniciarAsync();
         if (celular.Mesa.Contexto is { } mesa)
         {
             celular.Carrito.AsignarMesa(mesa.Clave, mesa.SesionComensalId);
             await celular.Revalidacion.RevalidarAsync(mesa.SucursalId);
             celular.Monitor.Iniciar(mesa.SucursalId);
+        }
+
+        return celular;
+    }
+
+    /// <summary>
+    /// Cierre completo de pestaña o navegador y reapertura: sessionStorage se PIERDE por completo; solo puede sobrevivir
+    /// localStorage (si no se borró). Al volver a escanear el QR se restaura la identidad si la atención sigue abierta.
+    /// </summary>
+    public async Task<Celular> CerrarYReabrirNavegadorAsync(string? tokenReescaneado = null, bool conservarLocalStorage = true)
+    {
+        var nuevoSession = new AlmacenFallible(new SesionAlmacenMemoria());
+        var localStorage = conservarLocalStorage ? AlmacenLocal : new AlmacenLocalMemoria();
+        var celular = new Celular(Local, nuevoSession, localStorage);
+        await celular.IniciarAsync();
+        if (!string.IsNullOrWhiteSpace(tokenReescaneado))
+        {
+            await celular.EscanearAsync(tokenReescaneado);
         }
 
         return celular;
@@ -956,5 +977,390 @@ public class RevisionPr32ApoyoTests
     {
         Assert.Equal(habilitada, ModalidadesPago.Habilitada(modalidad));
         Assert.False(string.IsNullOrWhiteSpace(ModalidadesPago.Descripcion(modalidad)));
+    }
+}
+
+/// <summary>
+/// Segunda revisión técnica del PR #32:
+/// 1) Validación estricta de vigencia de sesión en recuperación por Idempotency-Key, consultas y listado.
+/// 2) Diferenciación entre recarga de página (sessionStorage) y cierre/reapertura del navegador (pérdida de sessionStorage).
+/// 3) Configuración del cierre del día operativo por sucursal (sin horario fijo 04:00, cruce de medianoche, bloqueos manuales).
+/// </summary>
+public class RevisionPr32SegundaRevisionTests
+{
+    // --- 1. Validación de sesiones y autorización de pedidos ---
+
+    [Fact]
+    public async Task IdempotencyKey_ConSesionVencida_NoDevuelvePedidoNiCreaDuplicado()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Lomo saltado");
+
+        // El pedido se registró pero se perdió la respuesta.
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+        var pendiente = c.Envio.Pendiente!;
+
+        // La sesión vence antes de que el cliente reintente.
+        local.Reloj.Avanzar(TimeSpan.FromHours(3));
+        var r = await local.Servidor.EnviarAsync(pendiente.Contexto, pendiente.Solicitud, pendiente.ClaveIdempotencia);
+
+        Assert.Equal(EstadoEnvio.SesionInvalida, r.Estado);
+        Assert.Equal(EstadoSesionMesa.Vencida, r.Sesion);
+        Assert.Null(r.Pedido);
+        Assert.Contains("venció", r.Mensaje!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task IdempotencyKey_ConAtencionCerrada_NoDevuelvePedidoNiCreaDuplicado()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Causa limeña");
+
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        var pendiente = c.Envio.Pendiente!;
+
+        // Caja cierra la atención antes de que llegue el reintento.
+        await local.Mesas.CerrarAtencionAsync(c.Contexto.SucursalId, c.Contexto.MesaId);
+        var r = await local.Servidor.EnviarAsync(pendiente.Contexto, pendiente.Solicitud, pendiente.ClaveIdempotencia);
+
+        Assert.Equal(EstadoEnvio.SesionInvalida, r.Estado);
+        Assert.Equal(EstadoSesionMesa.AtencionCerrada, r.Sesion);
+        Assert.Null(r.Pedido);
+        Assert.Contains("cerró", r.Mensaje!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task IdempotencyKey_ConQrRevocado_NoDevuelvePedidoNiCreaDuplicado()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Chicha morada");
+
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        var pendiente = c.Envio.Pendiente!;
+
+        await local.Mesas.RevocarQrAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        var r = await local.Servidor.EnviarAsync(pendiente.Contexto, pendiente.Solicitud, pendiente.ClaveIdempotencia);
+
+        Assert.Equal(EstadoEnvio.SesionInvalida, r.Estado);
+        Assert.Equal(EstadoSesionMesa.QrRevocado, r.Sesion);
+        Assert.Null(r.Pedido);
+        Assert.Contains("QR", r.Mensaje!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task ConsultaYListado_ConSesionVencida_RechazanConMensajeParaReescanear()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Lomo saltado");
+
+        local.Reloj.Avanzar(TimeSpan.FromHours(3));
+
+        var consulta = await c.Envio.ConsultarAsync(pedido.Id);
+        var lista = await c.Envio.ListarAsync();
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, consulta.Estado);
+        Assert.Equal(EstadoSesionMesa.Vencida, consulta.Sesion);
+        Assert.Null(consulta.Pedido);
+        Assert.Contains("QR", consulta.Mensaje!, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, lista.Estado);
+        Assert.Equal(EstadoSesionMesa.Vencida, lista.Sesion);
+        Assert.Empty(lista.Pedidos);
+        Assert.Contains("QR", lista.Mensaje!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ConsultaYListado_ConAtencionCerrada_RechazanConMensajeParaReescanear()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Causa limeña");
+
+        await local.Mesas.CerrarAtencionAsync(c.Contexto.SucursalId, c.Contexto.MesaId);
+
+        var consulta = await c.Envio.ConsultarAsync(pedido.Id);
+        var lista = await c.Envio.ListarAsync();
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, consulta.Estado);
+        Assert.Equal(EstadoSesionMesa.AtencionCerrada, consulta.Sesion);
+        Assert.Null(consulta.Pedido);
+        Assert.Contains("cerró", consulta.Mensaje!, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, lista.Estado);
+        Assert.Equal(EstadoSesionMesa.AtencionCerrada, lista.Sesion);
+        Assert.Empty(lista.Pedidos);
+    }
+
+    [Fact]
+    public async Task ConsultaYListado_ConQrRevocado_RechazanConMensajeParaReescanear()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Anticuchos");
+
+        await local.Mesas.RevocarQrAsync("demo-m05");
+
+        var consulta = await c.Envio.ConsultarAsync(pedido.Id);
+        var lista = await c.Envio.ListarAsync();
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, consulta.Estado);
+        Assert.Equal(EstadoSesionMesa.QrRevocado, consulta.Sesion);
+        Assert.Null(consulta.Pedido);
+        Assert.Contains("QR", consulta.Mensaje!, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(EstadoConsulta.SesionInvalida, lista.Estado);
+        Assert.Equal(EstadoSesionMesa.QrRevocado, lista.Sesion);
+        Assert.Empty(lista.Pedidos);
+    }
+
+    [Fact]
+    public async Task NuevaAtencion_NoAccedeAPedidosDeAtencionAnterior_NiPorConsultaNiPorIdempotencia()
+    {
+        var local = new LocalSimulado();
+        var anterior = await local.CelularAsync("demo-m05");
+        var pedidoViejo = await anterior.PedirAsync("Lomo saltado");
+        var claveVieja = anterior.Pedidos.Envios[0].Clave;
+        var solicitudVieja = anterior.Pedidos.Envios[0].Solicitud;
+
+        // Caja cierra la atención anterior y entra un nuevo cliente a la misma mesa.
+        await local.Mesas.CerrarAtencionAsync(anterior.Contexto.SucursalId, anterior.Contexto.MesaId);
+        var nuevo = await local.CelularAsync("demo-m05");
+
+        Assert.Equal(EstadoConsulta.NoEncontrado, (await nuevo.Envio.ConsultarAsync(pedidoViejo.Id)).Estado);
+        Assert.Empty((await nuevo.Envio.ListarAsync()).Pedidos);
+
+        // Incluso intentando reutilizar la clave de idempotencia de la atención anterior, se bloquea sin datos.
+        var intento = await local.Servidor.EnviarAsync(
+            nuevo.Contexto,
+            solicitudVieja with { SesionMesaId = nuevo.Contexto.SesionMesaId!.Value, SesionComensalId = nuevo.Contexto.SesionComensalId!.Value },
+            claveVieja);
+        Assert.Equal(EstadoEnvio.NoAutorizado, intento.Estado);
+        Assert.Null(intento.Pedido);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task PedidoLegitimoConRespuestaPerdida_RecuperableMientrasSesionEstaAbierta_YProtegidoSiSeCierra()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Lomo saltado");
+
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        var pendiente = c.Envio.Pendiente!;
+
+        // 1) Mientras la atención sigue abierta, reintentar con la misma clave recupera el pedido sin duplicar.
+        var recuperado = await local.Servidor.EnviarAsync(pendiente.Contexto, pendiente.Solicitud, pendiente.ClaveIdempotencia);
+        Assert.Equal(EstadoEnvio.Registrado, recuperado.Estado);
+        Assert.True(recuperado.Repetido);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+
+        // 2) Una vez cerrada la atención, esa misma referencia ya NO expone el pedido ni crea duplicados.
+        await local.Mesas.CerrarAtencionAsync(c.Contexto.SucursalId, c.Contexto.MesaId);
+        var trasCierre = await local.Servidor.EnviarAsync(pendiente.Contexto, pendiente.Solicitud, pendiente.ClaveIdempotencia);
+        Assert.Equal(EstadoEnvio.SesionInvalida, trasCierre.Estado);
+        Assert.Null(trasCierre.Pedido);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    // --- 2. Recuperación al cerrar el navegador vs recargar la página ---
+
+    [Fact]
+    public async Task Escenario10a_RecargaDePagina_ConservaSessionStorageYRecuperaPendienteSinDuplicar()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Lomo saltado");
+
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        var claveOriginal = c.Envio.Pendiente!.ClaveIdempotencia;
+
+        // Recarga de página (F5): sessionStorage se conserva.
+        var recargado = await c.RecargarAsync();
+        Assert.NotNull(recargado.Envio.Pendiente);
+        Assert.Equal(claveOriginal, recargado.Envio.Pendiente!.ClaveIdempotencia);
+        Assert.Null(recargado.Envio.AvisoTrasCierre);
+
+        var r = await recargado.Envio.ReintentarAsync(automatico: true);
+        Assert.Equal(EstadoConfirmacion.Enviado, r.Estado);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task Escenario10b_CierreYReaperturaDeNavegador_RecuperaPedidosDesdeServidorSinGuardarDatosSensibles()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        var comensalOriginal = c.Contexto.SesionComensalId!.Value;
+        Assert.Equal(ResultadoAgregar.Agregado, c.Carrito.Agregar(c.Producto("Lomo saltado"), 1, "Sin cebolla, alergia severa"));
+
+        // Se registra en el servidor, se pierde la respuesta y el cliente CIERRA por completo el navegador.
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+
+        // Verificar que localStorage NO contiene datos sensibles del pedido (ni platos, ni observaciones, ni precios).
+        var contenidoLocal = string.Join(" ", c.AlmacenLocal.Claves.Select(k => c.AlmacenLocal.LeerAsync(k).Result ?? ""));
+        Assert.DoesNotContain("Lomo saltado", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alergia", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("32", contenidoLocal);
+
+        // Cierre completo y reapertura: sessionStorage está vacío; el cliente vuelve a escanear el QR.
+        var reabierto = await c.CerrarYReabrirNavegadorAsync(MesaServiceSimulado.TokenEnvioIncierto);
+
+        // Se recupera el mismo comensal porque la atención sigue abierta y se recuperan los pedidos desde el servidor.
+        Assert.Equal(comensalOriginal, reabierto.Contexto.SesionComensalId);
+        Assert.Null(reabierto.Envio.Pendiente);
+        Assert.NotNull(reabierto.Envio.AvisoTrasCierre);
+        Assert.True(reabierto.Carrito.Vacio);
+
+        var lista = await reabierto.Envio.ListarAsync();
+        Assert.Equal(EstadoConsulta.Encontrado, lista.Estado);
+        Assert.Single(lista.Pedidos);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+
+        await reabierto.Envio.DescartarAvisoTrasCierreAsync();
+        Assert.Null(reabierto.Envio.AvisoTrasCierre);
+    }
+
+    [Fact]
+    public async Task Escenario10c_CierreDeNavegadorSinLocalStorage_NoGeneraDuplicados()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        c.Agregar("Lomo saltado");
+        Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+
+        // Pérdida total del almacenamiento local (p. ej. modo privado cerrado).
+        var reabierto = await c.CerrarYReabrirNavegadorAsync(MesaServiceSimulado.TokenEnvioIncierto, conservarLocalStorage: false);
+
+        Assert.NotEqual(c.Contexto.SesionComensalId, reabierto.Contexto.SesionComensalId);
+        Assert.True(reabierto.Carrito.Vacio);
+        Assert.Null(reabierto.Envio.Pendiente);
+        Assert.Equal(1, await local.PedidosEnServidorAsync()); // Nunca reenvía a ciegas ni duplica.
+    }
+
+    [Fact]
+    public async Task Escenario10d_CierreDeNavegador_TrasCerrarAtencion_NoHeredaIdentidadNiPedidos()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        await c.PedirAsync("Causa limeña");
+
+        await local.Mesas.CerrarAtencionAsync(c.Contexto.SucursalId, c.Contexto.MesaId);
+        var reabierto = await c.CerrarYReabrirNavegadorAsync("demo-m05");
+
+        Assert.NotEqual(c.Contexto.SesionMesaId, reabierto.Contexto.SesionMesaId);
+        Assert.NotEqual(c.Contexto.SesionComensalId, reabierto.Contexto.SesionComensalId);
+        Assert.Empty((await reabierto.Envio.ListarAsync()).Pedidos);
+    }
+
+    // --- 3. Configuración del cierre del día operativo por sucursal ---
+
+    [Fact]
+    public async Task DiaOperativo_DistintosHorariosPorSucursal_RehabilitaCadaSedeEnSuHorario()
+    {
+        // 17/12/2026 23:00 hora de Lima (UTC-5) = 18/12/2026 04:00 UTC.
+        var inicio = new DateTimeOffset(2026, 12, 17, 23, 0, 0, TimeSpan.FromHours(-5));
+        var config = new ConfiguracionDiaOperativo(
+            cierrePorDefecto: TimeSpan.FromHours(4),
+            zonaHoraria: TimeSpan.FromHours(-5),
+            cierrePorSucursal: new Dictionary<Guid, TimeSpan>
+            {
+                [SedesDemo.Centro.Id] = TimeSpan.FromHours(4), // 04:00
+                [SedesDemo.Norte.Id] = TimeSpan.FromHours(2),  // 02:00
+            });
+        var local = new LocalSimulado(inicio, config);
+        var centro = await local.CelularAsync("demo-m05");
+        var norte = await local.CelularAsync("norte-m05");
+        var causa = centro.Producto("Causa limeña");
+
+        var bCentro = await local.Bloqueos.BloquearAsync(SedesDemo.Centro.Id, causa.Id, ModalidadBloqueo.HastaFinDelDia);
+        var bNorte = await local.Bloqueos.BloquearAsync(SedesDemo.Norte.Id, causa.Id, ModalidadBloqueo.HastaFinDelDia);
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.FromHours(-5)), bCentro.HastaUtc);
+        Assert.Equal(new DateTimeOffset(2026, 12, 18, 2, 0, 0, TimeSpan.FromHours(-5)), bNorte.HastaUtc);
+
+        // Avanzamos 3 h 30 m -> 02:30 Lima: Norte ya rehabilitó; Centro sigue agotado.
+        local.Reloj.Avanzar(TimeSpan.FromHours(3.5));
+        var cartaNorte = await local.Catalogo.ObtenerCartaSinCacheAsync(SedesDemo.Norte.Id);
+        var cartaCentro = await local.Catalogo.ObtenerCartaSinCacheAsync(SedesDemo.Centro.Id);
+        Assert.True(cartaNorte.Productos.First(p => p.Id == causa.Id).Disponible);
+        Assert.False(cartaCentro.Productos.First(p => p.Id == causa.Id).Disponible);
+
+        // Avanzamos 2 h más -> 04:30 Lima: Centro también se rehabilita automáticamente.
+        local.Reloj.Avanzar(TimeSpan.FromHours(2));
+        cartaCentro = await local.Catalogo.ObtenerCartaSinCacheAsync(SedesDemo.Centro.Id);
+        Assert.True(cartaCentro.Productos.First(p => p.Id == causa.Id).Disponible);
+    }
+
+    [Theory]
+    // Local que cierra después de medianoche (02:00): antes y después de las 00:00.
+    [InlineData("2026-12-17T23:15:00-05:00", "02:00", "2026-12-18T02:00:00-05:00")]
+    [InlineData("2026-12-18T00:45:00-05:00", "02:00", "2026-12-18T02:00:00-05:00")]
+    [InlineData("2026-12-18T02:00:00-05:00", "02:00", "2026-12-19T02:00:00-05:00")]
+    // Local que cierra antes de medianoche (23:30): antes y después del cierre.
+    [InlineData("2026-12-17T21:00:00-05:00", "23:30", "2026-12-17T23:30:00-05:00")]
+    [InlineData("2026-12-17T23:45:00-05:00", "23:30", "2026-12-18T23:30:00-05:00")]
+    public void DiaOperativo_CruceDeMedianoche_CalculaProximoCierreCorrectamente(string ahora, string horaCierre, string esperado)
+    {
+        var cierre = TimeSpan.Parse(horaCierre, System.Globalization.CultureInfo.InvariantCulture);
+        var calculado = ConfiguracionDiaOperativo.CalcularProximoCierreUtc(
+            DateTimeOffset.Parse(ahora), cierre, TimeSpan.FromHours(-5));
+        Assert.Equal(DateTimeOffset.Parse(esperado), calculado);
+    }
+
+    [Fact]
+    public async Task DiaOperativo_BloqueoManual_PermaneceBloqueadoDespuesDelCierreDelDia()
+    {
+        var inicio = new DateTimeOffset(2026, 12, 17, 23, 30, 0, TimeSpan.FromHours(-5));
+        var config = new ConfiguracionDiaOperativo(cierrePorDefecto: TimeSpan.FromHours(1)); // 01:00
+        var local = new LocalSimulado(inicio, config);
+        var c = await local.CelularAsync("demo-m05");
+        var causa = c.Producto("Causa limeña");
+        var lomo = c.Producto("Lomo saltado");
+
+        await local.Bloqueos.BloquearAsync(SedesDemo.Centro.Id, causa.Id, ModalidadBloqueo.HastaFinDelDia);
+        await local.Bloqueos.BloquearAsync(SedesDemo.Centro.Id, lomo.Id, ModalidadBloqueo.HastaHabilitacionManual, motivoInterno: "sin stock");
+
+        // Pasa el cierre del día operativo (01:00 -> 02:00).
+        local.Reloj.Avanzar(TimeSpan.FromHours(2.5));
+        var carta = await local.Catalogo.ObtenerCartaSinCacheAsync(SedesDemo.Centro.Id);
+        Assert.True(carta.Productos.First(p => p.Id == causa.Id).Disponible);  // Se rehabilitó automáticamente.
+        Assert.False(carta.Productos.First(p => p.Id == lomo.Id).Disponible);  // Manual sigue bloqueado.
+
+        // Solo se habilita cuando personal autorizado lo retira.
+        await local.Bloqueos.HabilitarAsync(SedesDemo.Centro.Id, lomo.Id);
+        carta = await local.Catalogo.ObtenerCartaSinCacheAsync(SedesDemo.Centro.Id);
+        Assert.True(carta.Productos.First(p => p.Id == lomo.Id).Disponible);
+    }
+
+    [Fact]
+    public void DiaOperativo_ConfiguracionDesdeAppSettings_SeLeePorSucursal()
+    {
+        var cfg = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DiaOperativo:ZonaHorariaHoras"] = "-5",
+                ["DiaOperativo:CierrePorDefecto"] = "03:30",
+                [$"DiaOperativo:CierrePorSucursal:{SedesDemo.Centro.Id:D}"] = "04:00",
+                [$"DiaOperativo:CierrePorSucursal:{SedesDemo.Norte.Id:D}"] = "23:30",
+            })
+            .Build();
+
+        var dia = AdaptadoresWeb.LeerDiaOperativo(cfg);
+        Assert.Equal(TimeSpan.FromHours(-5), dia.ZonaHoraria);
+        Assert.Equal(new TimeSpan(3, 30, 0), dia.CierrePorDefecto);
+        Assert.Equal(new TimeSpan(4, 0, 0), dia.HoraDeCierre(SedesDemo.Centro.Id));
+        Assert.Equal(new TimeSpan(23, 30, 0), dia.HoraDeCierre(SedesDemo.Norte.Id));
+        Assert.Equal(new TimeSpan(3, 30, 0), dia.HoraDeCierre(Guid.NewGuid()));
     }
 }

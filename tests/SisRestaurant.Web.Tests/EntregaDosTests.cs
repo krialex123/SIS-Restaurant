@@ -108,7 +108,7 @@ internal sealed class EscenarioPedidos
         Reloj = reloj ?? new RelojFalso(new DateTimeOffset(2026, 12, 15, 20, 0, 0, TimeSpan.Zero));
         Ajustes = new AjustesCartaDemo(Almacen);
         Catalogo = new CatalogoConmutable(new CatalogoServiceSimulado(Soporte.Cliente(Soporte.ServidorDemo()), null, Ajustes));
-        Mesas = new MesaServiceSimulado(Reloj);
+        Mesas = new MesaServiceSimulado(Reloj, almacen: Almacen);
         Servidor = new PedidoServiceSimulado(Almacen, Catalogo, Mesas, Reloj, Paso, Ajustes);
         Pedidos = new PedidoServiceEspia(Servidor, Almacen);
         Carrito = new CarritoState(Almacen);
