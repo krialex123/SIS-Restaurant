@@ -51,10 +51,12 @@ internal sealed class LocalSimulado
         Bloqueos = new BloqueosProductoDemo(AlmacenServidor, Reloj, diaOperativo);
         Catalogo = new CatalogoConmutable(new CatalogoServiceSimulado(Soporte.Cliente(Soporte.ServidorDemo()), null, Ajustes, Bloqueos));
         Mesas = new MesaServiceSimulado(Reloj, null, AlmacenServidor);
-        Servidor = new PedidoServiceSimulado(AlmacenServidor, Catalogo, Mesas, Reloj, Paso, Ajustes);
+        AlmacenPedidosFallible = new AlmacenFallible(AlmacenServidor);
+        Servidor = new PedidoServiceSimulado(AlmacenPedidosFallible, Catalogo, Mesas, Reloj, Paso, Ajustes);
     }
 
     public SesionAlmacenMemoria AlmacenServidor { get; } = new();
+    public AlmacenFallible AlmacenPedidosFallible { get; }
     public RelojFalso Reloj { get; }
     public AjustesCartaDemo Ajustes { get; }
     public BloqueosProductoDemo Bloqueos { get; }
@@ -140,6 +142,15 @@ internal sealed class Celular
             await celular.EscanearAsync(tokenReescaneado);
         }
 
+        return celular;
+    }
+
+    /// <summary>Simula page.close() en modo simulado: se borra TODO sessionStorage (cliente y servidor simulado) y solo sobrevive localStorage.</summary>
+    public async Task<Celular> CerrarPestanaEnSimulacionAsync(LocalSimulado nuevoServidorVacio, string tokenReescaneado)
+    {
+        var celular = new Celular(nuevoServidorVacio, new AlmacenFallible(new SesionAlmacenMemoria()), AlmacenLocal);
+        await celular.IniciarAsync();
+        await celular.EscanearAsync(tokenReescaneado);
         return celular;
     }
 
@@ -1364,5 +1375,144 @@ public class RevisionPr32SegundaRevisionTests
         Assert.Equal(new TimeSpan(4, 0, 0), dia.HoraDeCierre(SedesDemo.Centro.Id));
         Assert.Equal(new TimeSpan(23, 30, 0), dia.HoraDeCierre(SedesDemo.Norte.Id));
         Assert.Equal(new TimeSpan(3, 30, 0), dia.HoraDeCierre(Guid.NewGuid()));
+    }
+}
+
+/// <summary>Tercera revisión técnica del PR #32 · Persistencia fallida en PedidoServiceSimulado y cierre real de pestaña.</summary>
+public class RevisionPr32TerceraRevisionTests
+{
+    [Fact]
+    public async Task PedidoServiceSimulado_FalloAlGuardarPedido_RevierteMemoriaYReintentoConMismaClaveNoDuplica()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        c.Agregar("Lomo saltado");
+
+        // 1. Falla GuardarAsync() del servidor simulado al registrar el pedido.
+        local.AlmacenPedidosFallible.FallarEscrituras = true;
+        var intentoFallido = await c.Envio.ConfirmarAsync();
+
+        Assert.Equal(EstadoConfirmacion.Verificando, intentoFallido.Estado);
+        Assert.NotNull(c.Envio.Pendiente);
+        var claveOriginal = c.Envio.Pendiente!.ClaveIdempotencia;
+        Assert.Equal(0, await local.PedidosEnServidorAsync());
+        Assert.Empty((await c.Envio.ListarAsync()).Pedidos);
+        Assert.Null(await local.AlmacenServidor.LeerAsync(PedidoServiceSimulado.Clave));
+
+        // 2. Se recupera el almacenamiento y se reintenta con la MISMA Idempotency-Key: se registra 1 solo pedido (PED-0001).
+        local.AlmacenPedidosFallible.FallarEscrituras = false;
+        var reintento = await c.Envio.ReintentarAsync();
+
+        Assert.Equal(EstadoConfirmacion.Enviado, reintento.Estado);
+        Assert.NotNull(reintento.Pedido);
+        Assert.Equal("DEMO-0001", reintento.Pedido!.Numero);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+        Assert.Null(c.Envio.Pendiente);
+
+        // 3. Reenviar la misma clave directamente al servidor devuelve el mismo pedido sin duplicar.
+        var solicitudOriginal = c.Pedidos.Envios.Last().Solicitud;
+        var repetido = await local.Servidor.EnviarAsync(c.Contexto, solicitudOriginal, claveOriginal);
+        Assert.Equal(EstadoEnvio.Registrado, repetido.Estado);
+        Assert.True(repetido.Repetido);
+        Assert.Equal(reintento.Pedido.Id, repetido.Pedido!.Id);
+        Assert.Equal(1, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task PedidoServiceSimulado_FalloAlGuardarCobro_RevierteMemoriaYReintentoNoDuplica()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync("demo-m05");
+        var pedido = await c.PedirAsync("Lomo saltado");
+
+        // Falla GuardarAsync() al registrar el cobro.
+        local.AlmacenPedidosFallible.FallarEscrituras = true;
+        var claveCobro = Guid.NewGuid().ToString("N");
+        var cobroFallido = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId, claveCobro);
+
+        Assert.Equal(EstadoCobro.ErrorAlmacenamiento, cobroFallido.Estado);
+        var consultado = await local.PedidoAsync(c, pedido.Id);
+        Assert.Equal(EstadoPago.PendienteEnCaja, consultado.EstadoPago);
+        Assert.Null(consultado.CobroNumero);
+
+        // Al recuperarse, el reintento con la misma clave registra COBRO-0001 y un segundo reintento es idempotente.
+        local.AlmacenPedidosFallible.FallarEscrituras = false;
+        var cobroOk = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId, claveCobro);
+        Assert.Equal(EstadoCobro.Registrado, cobroOk.Estado);
+        Assert.Equal("COBRO-0001", cobroOk.CobroNumero);
+
+        var cobroRepetido = await local.CobrarAsync(c.Contexto, ModalidadPago.Individual, [pedido.Id], c.Contexto.SesionComensalId, claveCobro);
+        Assert.Equal(EstadoCobro.Registrado, cobroRepetido.Estado);
+        Assert.True(cobroRepetido.Repetido);
+        Assert.Equal("COBRO-0001", cobroRepetido.CobroNumero);
+    }
+
+    [Fact]
+    public async Task PedidoServiceSimulado_FalloAlGuardarCambioDePrecio_RevierteCambiosAplicados()
+    {
+        var local = new LocalSimulado();
+        var c = await local.CelularAsync(MesaServiceSimulado.TokenCambiaPrecio);
+        c.Agregar("Lomo saltado");
+
+        local.AlmacenPedidosFallible.FallarEscrituras = true;
+        var fallo = await c.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Verificando, fallo.Estado);
+        Assert.Equal(0, await local.PedidosEnServidorAsync());
+
+        // Como se revirtió CambiosAplicados, al recuperarse el almacenamiento el escenario de cambio de precio vuelve a detectarse.
+        local.AlmacenPedidosFallible.FallarEscrituras = false;
+        var conCambio = await c.Envio.ReintentarAsync();
+        Assert.Equal(EstadoConfirmacion.CartaCambiada, conCambio.Estado);
+        Assert.Equal(0, await local.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task CierreRealDePestanaEnSimulacion_SessionStorageBorrado_MuestraAvisoConReferenciaYNoGuardaCredenciales()
+    {
+        var local1 = new LocalSimulado();
+        var tab1 = await local1.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        tab1.Agregar("Lomo saltado");
+
+        // Envío con respuesta incierta: se guarda solo referencia no sensible en localStorage.
+        var incierto = await tab1.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Verificando, incierto.Estado);
+        var claveOriginal = tab1.Envio.Pendiente!.ClaveIdempotencia;
+
+        var contenidoLocal = string.Join(" ", tab1.AlmacenLocal.Claves.Select(k => tab1.AlmacenLocal.LeerAsync(k).Result ?? ""));
+        Assert.DoesNotContain("Lomo saltado", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(MesaServiceSimulado.TokenEnvioIncierto, contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("password", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Bearer", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+
+        // Simula page.close() en navegador real: TODO sessionStorage (cliente + servidor simulado) se borra; solo sobrevive localStorage.
+        var local2 = new LocalSimulado(local1.Reloj.GetUtcNow());
+        var tab2 = await tab1.CerrarPestanaEnSimulacionAsync(local2, MesaServiceSimulado.TokenEnvioIncierto);
+
+        Assert.NotNull(tab2.Envio.AvisoTrasCierre);
+        Assert.Equal(claveOriginal, tab2.Envio.AvisoTrasCierre!.ClaveIdempotencia);
+        Assert.Equal(tab1.Contexto.Numero, tab2.Envio.AvisoTrasCierre.MesaNumero);
+        Assert.Equal(0, await local2.PedidosEnServidorAsync()); // Nunca reenvía ni duplica automáticamente.
+
+        // Tras confirmar explícitamente que ya verificó en Mis pedidos / caja, el aviso se limpia.
+        await tab2.Envio.DescartarAvisoTrasCierreAsync();
+        Assert.Null(tab2.Envio.AvisoTrasCierre);
+    }
+
+    [Fact]
+    public async Task CierreRealDePestana_NuevaAtencionTrasCierreEnCaja_NoHeredaAvisoNiDatos()
+    {
+        var local = new LocalSimulado();
+        var tab1 = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        tab1.Agregar("Causa limeña");
+        Assert.Equal(EstadoConfirmacion.Verificando, (await tab1.Envio.ConfirmarAsync()).Estado);
+
+        // Caja cierra la atención y limpia las referencias locales de la mesa.
+        await local.Mesas.CerrarAtencionAsync(tab1.Contexto.SucursalId, tab1.Contexto.MesaId);
+        await tab1.Envio.LimpiarReferenciasDeMesaAsync(tab1.Contexto.ClaveMesa);
+
+        var nuevaAtencion = await tab1.CerrarYReabrirNavegadorAsync(MesaServiceSimulado.TokenEnvioIncierto);
+        Assert.Null(nuevaAtencion.Envio.AvisoTrasCierre);
+        Assert.Empty((await nuevaAtencion.Envio.ListarAsync()).Pedidos);
+        Assert.NotEqual(tab1.Contexto.SesionMesaId, nuevaAtencion.Contexto.SesionMesaId);
     }
 }
