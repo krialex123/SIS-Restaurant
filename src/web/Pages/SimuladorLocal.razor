@@ -284,7 +284,7 @@
             return;
         }
 
-        if (!TimeOnly.TryParseExact(_horaCierre?.Trim(), "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var horaSolo))
+        if (!TimeOnly.TryParse(_horaCierre?.Trim(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var horaSolo))
         {
             Toast.Mostrar("⚠️ Ingresa una hora válida (HH:mm).", esError: true);
             return;
