@@ -46,6 +46,9 @@ if fase == "inicial":
     with ThreadPoolExecutor(2) as pool:
         aperturas = list(pool.map(lambda _: api(local+"/abrir", a, "POST"), range(2)))
     assert aperturas[0] == aperturas[1] and aperturas[0] == {"sesionMesaId": mesa(a)["sesionMesaId"]}
+elif fase == "rotacion":
+    norte = mesa(b)
+    ruta = "pos/mesas/" + norte["id"]
     sesion = api(ruta+"/abrir", b, "POST")["sesionMesaId"]
     anterior = api("public/mesa/sesion", None, "POST", 200, {"token": "cd"*32})
     qr = ruta+"/qr"
@@ -74,6 +77,9 @@ elif fase == "pendiente":
     m = mesa(a)
     error = api("pos/mesas/"+m["id"]+"/cerrar/"+m["sesionMesaId"], a, "POST", 409)
     assert error["codigo"] == "pedidos_pendientes"
+elif fase == "desconexion":
+    fallo = api("pos/mesas", a, estado=503)
+    assert set(fallo) == {"codigo", "correlacion"} and fallo["codigo"] == "central_no_disponible"
 elif fase == "revocada":
     api("pos/salones", lectura, estado=401)
 elif fase == "inactiva":

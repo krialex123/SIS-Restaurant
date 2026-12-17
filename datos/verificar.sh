@@ -26,7 +26,7 @@ while IFS='|' read -r codigo sentencia; do
   echo "Rechazo esperado $codigo"
 done < datos/mysql/rechazos.txt
 puerto=$(docker port "$id" 3306/tcp | cut -d: -f2)
-export ConnectionStrings__Central="Server=127.0.0.1;Port=$puerto;Database=sis_prueba;User ID=prueba;Password=$clave"
+export ConnectionStrings__Central="Server=127.0.0.1;Port=$puerto;Database=sis_prueba;Connection Timeout=3;User ID=prueba;Password=$clave"
 dotnet run --project tests/Central/Central.csproj
 
 # Los tokens conocidos existen únicamente en el contenedor efímero sis_prueba.
@@ -83,6 +83,7 @@ UPDATE ProductoSucursal SET Precio=25 WHERE Precio=26;
 SQL
 consulta <<< "UPDATE ProductoSucursal SET Publicado=0 WHERE Precio=25"
 python3 datos/mesa.py oculta
+python3 datos/pos.py rotacion
 consulta <<< "UPDATE MesaQr SET RevocadoUtc=UTC_TIMESTAMP(6) WHERE SucursalId='8a6e3396-bc1b-5318-b839-8271de4df195'; UPDATE Salon SET Activo=0 WHERE SucursalId='2fbd1143-92e5-57d4-9ff3-0b71eda4c336';"
 python3 datos/mesa.py bloqueo
 python3 datos/pos.py inactiva
@@ -93,3 +94,7 @@ INSERT INTO ControlPos SELECT COUNT(*)=1 FROM HistorialMesaPos WHERE Accion='ree
 INSERT INTO ControlPos SELECT COUNT(*)=3 FROM HistorialMesaPos WHERE Accion='abrir';
 SQL
 
+
+# Al final apagar solo la instancia temporal. Comprobar una nueva consulta sin MySQL.
+docker stop -t 5 "$id" >/dev/null
+python3 datos/pos.py desconexion
