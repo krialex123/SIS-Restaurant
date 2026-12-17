@@ -24,9 +24,9 @@ else
         @if (Envio.AvisoTrasCierre is { } trasCierre)
         {
             <div class="aviso otra-atencion" role="status">
-                <b>🔄 Se cerró la pestaña durante un envío anterior</b>
-                <p>Había un envío pendiente de verificación (referencia <code>@trasCierre.ClaveIdempotencia[..8]</code>). Revisa si ya aparece abajo antes de volver a pedir para evitar duplicados.</p>
-                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo revisé, ocultar aviso</button></div>
+                <b>🔄 Tu pedido anterior pudo haberse registrado</b>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo abajo en «Mis pedidos» o con caja usando esa referencia para evitar duplicados.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 

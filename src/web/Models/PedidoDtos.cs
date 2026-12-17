@@ -2,9 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace SisRestaurant.Web.Models;
 
-// PROPUESTA (entrega 2, Fase 2; ampliada por la revisión del PR #32). POST /api/v1/public/pedidos, GET /api/v1/public/pedidos/{id},
-// GET /api/v1/public/pedidos (propios de la atención) y POST /api/v1/pos/cobros NO existen todavía en la API ni en la rama
-// feature/fase-02-backend. Todo es provisional hasta acordarlo con Alexander; hoy lo atiende PedidoServiceSimulado dentro del navegador.
+// Contratos de pedidos de la web. En main (PR #35) ya existen POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id}
+// (ver src/web/docs/CONTRATOS-PR32.md para la auditoría de campos). Siguen pendientes el listado propio de pedidos y los cobros de caja;
+// en esta rama todo corre en PedidoServiceSimulado dentro del navegador.
 
 /// <summary>Línea enviada. El precio NO viaja: el servidor recalcula el total con la carta vigente.</summary>
 public sealed record LineaSolicitudPedido(Guid ProductoId, int Cantidad, string? Observacion);
@@ -125,6 +125,9 @@ public enum EstadoEnvio
 
     /// <summary>403: la Idempotency-Key existe, pero es de otra mesa, atención o comensal. No se devuelve ningún dato del pedido.</summary>
     NoAutorizado,
+
+    /// <summary>Error al persistir el pedido (almacenamiento fallido en simulación o 5xx). Nada quedó registrado; se puede reintentar con la misma clave.</summary>
+    ErrorAlmacenamiento,
 }
 
 public sealed record ResultadoEnvioPedido(
@@ -170,6 +173,9 @@ public enum EstadoCobro
 
     /// <summary>Datos inconsistentes (pedido de otra mesa, atención o comensal).</summary>
     Invalido,
+
+    /// <summary>No se pudo guardar el cobro en el almacenamiento; el estado en memoria se revirtió.</summary>
+    ErrorAlmacenamiento,
 }
 
 public sealed record ResultadoCobro(

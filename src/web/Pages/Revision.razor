@@ -34,9 +34,9 @@ else
         @if (Envio.AvisoTrasCierre is { } trasCierre)
         {
             <div class="aviso otra-atencion" role="status">
-                <b>🔄 Se cerró la pestaña durante un envío anterior</b>
-                <p>Había un envío pendiente de verificación (referencia <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a confirmar, revisa <a href="pedidos">Mis pedidos</a> para asegurarte de no duplicarlo.</p>
-                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => Envio.DescartarAvisoTrasCierreAsync()">Ya lo revisé, ocultar aviso</button></div>
+                <b>🔄 Tu pedido anterior pudo haberse registrado</b>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo en <a href="pedidos">Mis pedidos</a> o con caja usando esa referencia para evitar duplicados.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => Envio.DescartarAvisoTrasCierreAsync()">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 
@@ -166,7 +166,7 @@ else
                 <div class="aviso bloqueo" role="alert"><b>@(_sinRespaldo ? "💾 No enviamos tu pedido" : "No se registró el pedido")</b><p>@_error</p></div>
             }
 
-            <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Enviando)" @onclick="ConfirmarAsync">
+            <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Enviando || Envio.AvisoTrasCierre is not null)" @onclick="ConfirmarAsync">
                 @(Envio.Enviando ? "Enviando…" : "Confirmar y enviar pedido DEMO")
             </button>
             <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: el pedido lo registra un servidor simulado en este navegador. No llega a caja y no hay pago real.</div>

@@ -4,8 +4,8 @@ using SisRestaurant.Web.Models;
 namespace SisRestaurant.Web.Services;
 
 /// <summary>
-/// Adaptador SIMULADO del servidor de pedidos. Reemplaza a POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id},
-/// que NO existen en la API. Corre dentro del navegador y guarda sus datos en sessionStorage: no crea pedidos, ventas
+/// Adaptador SIMULADO del servidor de pedidos. En main (PR #35) ya existen POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id};
+/// esta clase mantiene el modo simulado dentro del navegador (sessionStorage): no crea pedidos, ventas
 /// ni pagos reales y nada llega al POS.
 /// <para>Hace lo que se propone que haga el servidor: valida la sesión de la mesa y vuelve a validar el QR, revisa
 /// cantidades (1 a 20 por línea, sin recortar), observaciones y comentario (140), medio de pago (solo caja), la versión de
@@ -110,7 +110,12 @@ public sealed class PedidoServiceSimulado(
             }
 
             await ajustes.RegistrarAsync(contexto.SucursalId, cambios);
-            await GuardarAsync();
+            if (!await GuardarAsync())
+            {
+                servidor.CambiosAplicados.Remove(solicitud.SesionMesaId);
+                return new ResultadoEnvioPedido(EstadoEnvio.ErrorAlmacenamiento,
+                    Mensaje: "No pudimos guardar el estado del servidor simulado. Inténtalo de nuevo.");
+            }
             cartaActual = await catalogo.ObtenerCartaSinCacheAsync(contexto.SucursalId, ct);
         }
 
@@ -162,7 +167,13 @@ public sealed class PedidoServiceSimulado(
         var registrado = new PedidoRegistrado(pedido, claveIdempotencia, contenido, solicitud.SesionMesaId,
             solicitud.SesionComensalId, contexto.ClaveMesa, escenario, contexto.MesaId);
         servidor.Pedidos.Add(registrado);
-        await GuardarAsync();
+        if (!await GuardarAsync())
+        {
+            servidor.Pedidos.Remove(registrado);
+            servidor.UltimoNumero--;
+            return new ResultadoEnvioPedido(EstadoEnvio.ErrorAlmacenamiento,
+                Mensaje: "No pudimos guardar tu pedido en este navegador. No se registró nada; puedes reintentar con la misma referencia sin duplicar.");
+        }
 
         // 7. Caso demo-envio-incierto: el pedido quedó registrado, pero la respuesta se pierde la primera vez.
         if (escenario == EscenarioPedidoDemo.EnvioIncierto)
@@ -334,7 +345,14 @@ public sealed class PedidoServiceSimulado(
         var cobro = new CobroRegistrado($"COBRO-{servidor.UltimoCobro:D4}", claveIdempotencia, contenido, solicitud.Modalidad,
             calculados.Select(p => p.Id).ToList(), calculados.Sum(p => p.Total), _reloj.GetUtcNow());
         servidor.Cobros.Add(cobro);
-        await GuardarAsync();
+        if (!await GuardarAsync())
+        {
+            servidor.Cobros.Remove(cobro);
+            servidor.UltimoCobro--;
+            return new ResultadoCobro(EstadoCobro.ErrorAlmacenamiento,
+                Mensaje: "No pudimos guardar el cobro en el almacenamiento. El pedido sigue pendiente de pago.");
+        }
+
         return new ResultadoCobro(EstadoCobro.Registrado, cobro.Numero, cobro.Total, cobro.PedidoIds);
     }
 
@@ -421,7 +439,7 @@ public sealed class PedidoServiceSimulado(
     }
 
     /// <summary>Simulación del servidor: si el navegador no deja guardar, sigue en memoria mientras la pestaña esté abierta.</summary>
-    private Task<bool> GuardarAsync() => almacen.IntentarGuardarAsync(Clave, JsonSerializer.Serialize(_servidor));
+    private Task<bool> GuardarAsync() => almacen.GuardarVerificadoAsync(Clave, JsonSerializer.Serialize(_servidor));
 
     private sealed record PedidoRegistrado(
         PedidoDto Pedido,

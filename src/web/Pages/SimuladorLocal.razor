@@ -236,6 +236,7 @@
         }
 
         await _simuladorMesa.CerrarAtencionAsync(mesa.SucursalId, mesa.MesaId);
+        await Envio.LimpiarReferenciasDeMesaAsync(mesa.ClaveMesa);
         await ValidarDeNuevoAsync(Mesa.IdentidadPara(mesa.Token));
         Toast.Mostrar($"🔁 Nueva atención #{ContextoMesa.Corto(Mesa.Contexto?.SesionMesaId)}: no hereda carrito, pedidos ni envíos de la anterior.");
         await RefrescarAsync();

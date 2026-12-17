@@ -22,6 +22,10 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
 
     private sealed record IdentidadLocal(Guid SesionMesaId, Guid SesionComensalId, DateTimeOffset VenceUtc);
 
+    /// <summary>Resumen no reversible del token para indexar identidades en localStorage sin guardar el token del QR en claro.</summary>
+    private static string ClaveTokenLocal(string tokenLimpio)
+        => "h:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(tokenLimpio)))[..16];
+
     private readonly Dictionary<string, IdentidadComensal> _identidades = new(StringComparer.Ordinal);
 
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
@@ -119,6 +123,7 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
     {
         var limpio = token?.Trim().ToLowerInvariant() ?? "";
         return _identidades.TryGetValue(limpio, out var identidad) ? identidad
+            : _identidades.TryGetValue(ClaveTokenLocal(limpio), out var porHash) ? porHash
             : Contexto is { } c && c.Token == limpio ? c.Identidad : null;
     }
 
@@ -180,7 +185,8 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
 
         if (venceUtc > ahora)
         {
-            mapa[tokenLimpio] = new IdentidadLocal(identidad.SesionMesaId, identidad.SesionComensalId, venceUtc);
+            mapa.Remove(tokenLimpio);
+            mapa[ClaveTokenLocal(tokenLimpio)] = new IdentidadLocal(identidad.SesionMesaId, identidad.SesionComensalId, venceUtc);
         }
         else
         {

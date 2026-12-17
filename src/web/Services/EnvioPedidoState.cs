@@ -73,7 +73,8 @@ public sealed record ReferenciaEnvioTrasCierre(
     string Salon,
     int MesaNumero,
     DateTimeOffset CreadoUtc,
-    DateTimeOffset VenceUtc);
+    DateTimeOffset VenceUtc,
+    string ClaveMesa = "");
 
 /// <summary>Envío guardado ANTES de llamar al servidor. Se reutiliza tal cual al reintentar, incluso tras recargar.</summary>
 public sealed record EnvioPendiente(
@@ -160,12 +161,27 @@ public sealed class EnvioPedidoState(
     /// localStorage conservó solo el código corto y la mesa). Permite avisar sin reenviar a ciegas ni duplicar.
     /// </summary>
     public ReferenciaEnvioTrasCierre? AvisoTrasCierre
-        => mesa.Contexto is { TieneSesion: true } actual
-           && !_pendientes.ContainsKey(actual.ClaveComensal)
-           && _referenciasLocal.TryGetValue(actual.ClaveComensal, out var refLocal)
-           && refLocal.VenceUtc > _reloj.GetUtcNow()
-            ? refLocal
-            : null;
+    {
+        get
+        {
+            if (mesa.Contexto is not { TieneSesion: true } actual || _pendientes.ContainsKey(actual.ClaveComensal))
+            {
+                return null;
+            }
+
+            var ahora = _reloj.GetUtcNow();
+            if (_referenciasLocal.TryGetValue(actual.ClaveComensal, out var propia) && propia.VenceUtc > ahora)
+            {
+                return propia;
+            }
+
+            // Si cerrar la pestaña también borró la sesión simulada en sessionStorage, el comensal será nuevo pero la mesa coincide.
+            return _referenciasLocal.Values
+                .Where(r => r.VenceUtc > ahora && !string.IsNullOrEmpty(r.ClaveMesa) && r.ClaveMesa == actual.ClaveMesa)
+                .OrderByDescending(r => r.CreadoUtc)
+                .FirstOrDefault();
+        }
+    }
 
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
         => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
@@ -228,7 +244,7 @@ public sealed class EnvioPedidoState(
         OnChange?.Invoke();
     }
 
-    /// <summary>Oculta el aviso de un envío previo tras cierre de pestaña cuando el cliente ya verificó «Mis pedidos».</summary>
+    /// <summary>Oculta el aviso de un envío previo tras cierre de pestaña cuando el cliente ya verificó «Mis pedidos» o con caja.</summary>
     public async Task DescartarAvisoTrasCierreAsync()
     {
         if (mesa.Contexto is not { TieneSesion: true } actual)
@@ -236,7 +252,30 @@ public sealed class EnvioPedidoState(
             return;
         }
 
-        if (_referenciasLocal.Remove(actual.ClaveComensal))
+        var quitado = _referenciasLocal.Remove(actual.ClaveComensal);
+        foreach (var clave in _referenciasLocal.Where(kv => kv.Value.ClaveMesa == actual.ClaveMesa).Select(kv => kv.Key).ToList())
+        {
+            quitado |= _referenciasLocal.Remove(clave);
+        }
+
+        if (quitado)
+        {
+            await GuardarReferenciasLocalAsync();
+            OnChange?.Invoke();
+        }
+    }
+
+    /// <summary>Limpia referencias locales de una mesa cuando caja cierra la atención, para que la nueva atención no herede avisos.</summary>
+    public async Task LimpiarReferenciasDeMesaAsync(string claveMesa)
+    {
+        await InicializarAsync();
+        var quitado = false;
+        foreach (var clave in _referenciasLocal.Where(kv => kv.Value.ClaveMesa == claveMesa || kv.Key.StartsWith(claveMesa + ":", StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
+        {
+            quitado |= _referenciasLocal.Remove(clave);
+        }
+
+        if (quitado)
         {
             await GuardarReferenciasLocalAsync();
             OnChange?.Invoke();
@@ -507,6 +546,17 @@ public sealed class EnvioPedidoState(
                 return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
                     Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
 
+            case EstadoEnvio.ErrorAlmacenamiento:
+            {
+                // El servidor simulado no pudo persistir el pedido (revirtió su memoria). Conservamos la misma clave para reintentar sin duplicar.
+                var actualizado = envio with { Intentos = envio.Intentos + 1 };
+                _pendientes[clave] = actualizado;
+                var guardado = await PersistirPendienteAsync(actualizado);
+                AlmacenNoDisponible |= !guardado;
+                return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion,
+                    Mensaje: respuesta.Mensaje ?? "No pudimos guardar tu pedido. Puedes reintentar con la misma referencia sin duplicar.");
+            }
+
             case EstadoEnvio.RestauranteNoDisponible:
                 await DescartarPendienteAsync(envio);
                 await carta.RevalidarAsync(envio.Contexto.SucursalId, ct);
@@ -563,7 +613,8 @@ public sealed class EnvioPedidoState(
                 envio.Contexto.Salon,
                 envio.Contexto.Numero,
                 envio.CreadoUtc,
-                envio.Contexto.VenceUtc);
+                envio.Contexto.VenceUtc,
+                envio.Contexto.ClaveMesa);
             await GuardarReferenciasLocalAsync();
         }
 
