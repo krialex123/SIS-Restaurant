@@ -1,5 +1,28 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 2 — Segunda revisión técnica del PR #32
+
+**Rama:** `feature/fase-02-web-entrega-2` (actualizada con `git merge origin/main`, integrando los PR #34 y #35 del backend sin conflictos) · **Fecha:** 17/12/2026 (hora de Lima)
+**Alcance:** solo `src/web/**` y `tests/SisRestaurant.Web.Tests/**` (0 archivos fuera de alcance respecto a `origin/main`).
+
+### 1. Qué se resolvió
+| Observación de Alexander | Qué se hizo |
+|---|---|
+| 1. Validación de sesiones en recuperación por idempotencia, consultas y listado | `PedidoServiceSimulado` valida `VerificarSesionAsync` **antes** de devolver un pedido por `Idempotency-Key` y en `ConsultarAsync` / `ListarPropiosAsync`. Si la sesión venció, la atención se cerró o el QR fue revocado, lanza `SesionPedidoInvalidaException` / devuelve `SesionInvalida` sin exponer datos. `MisPedidos` y `PedidoDetalle` muestran un aviso claro con **Volver a escanear el QR** y detienen el polling. |
+| 2. Recarga de página vs. cierre completo del navegador | Se diferenció explícitamente la recarga (`sessionStorage` intacto) del cierre/reapertura (`sessionStorage` vacío). Se incorporó `IAlmacenLocal` (`localStorage`) guardando **solo** referencias mínimas con vencimiento (`VenceUtc`, sin platos, precios, observaciones ni datos personales) para recuperar la identidad del comensal y sus pedidos desde el servidor y avisar si quedó un envío en vuelo sin generar duplicados. |
+| 3. Cierre del día operativo configurable por sucursal | Se eliminó el `04:00` fijo de la lógica de negocio (`BloqueosProductoDemo`). `ConfiguracionDiaOperativo` permite configurar zona horaria y hora de cierre por sucursal (desde `appsettings.json` y en `/demo`), soportando cierres antes y después de medianoche. `HastaFinDelDia` rehabilita automáticamente; `HastaHabilitacionManual` permanece bloqueado hasta retiro manual. |
+| 4. Consistencia con `main` (PR #34 y #35) | Se integró `origin/main` (`344effa`) con merge limpio y se auditó `MesaEndpoints.cs`, `PedidoEndpoints.cs`, `001_central.sql` y `002_pedidos.sql`. El detalle de compatibilidad, diferencias (`salonId`, flujo en 2 pasos, `Cancelado`/`Finalizado`, `POST /carta/mesa`, CORS) y endpoints pendientes (`GET /pedidos`, `/disponibilidad`, bloqueos/cobros POS) quedó en `docs/CONTRATOS-PR32.md`. |
+
+### 2. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 18 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **216 correctas**, 0 fallidas (196 anteriores + 20 nuevos casos en `RevisionPr32SegundaRevisionTests`) |
+
+---
+
 ## Fase 2 · Entrega 2 — Correcciones de la revisión técnica del PR #32
 
 **Rama:** `feature/fase-02-web-entrega-2` (la misma del PR #32), commits nuevos encima de `efb2de2` sin reescribir nada · **Fecha:** 17/12/2026 (hora de Lima)
