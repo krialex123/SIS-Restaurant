@@ -4,7 +4,7 @@ El POS confirma en SQLite aun cuando haya internet. La API es la única puerta d
 
 ## Qué está implementado
 
-- 001_central.sql crea 11 tablas InnoDB y la vista CartaPublicada. Es una migración SQL inicial para una base vacía. El contexto EF Core de lectura se registra al configurar ConnectionStrings__Central. El arranque no crea tablas ni sustituye las rutas de demostración.
+- 001_central.sql crea 11 tablas InnoDB y la vista CartaPublicada. Es una migración SQL inicial para una base vacía. El contexto EF Core se registra al configurar ConnectionStrings__Central. El arranque no crea tablas ni sustituye las rutas de demostración.
 - La empresa agrupa clientes y catálogo. Cada sucursal define moneda, versión de carta, publicación, precio, disponibilidad, dispositivos, salones, mesas y QR. Para dos RUC diferentes usar empresas independientes. No compartir automáticamente clientes entre empresas.
 - Los UUID se escriben en formato D minúsculo. Las claves externas incluyen el ámbito del padre. La API debe resolver empresa y sucursal a partir de un contexto autorizado. Un UUID por sí solo no acredita acceso.
 - Un cliente sin documento lleva tipo y número NULL. Normalizar al importar. Nunca generar un cliente obligatorio por cada comensal. Los QR guardan el hash de 32 bytes. Al reemplazar uno, revocar el anterior y crear el nuevo en una sola transacción.
@@ -33,7 +33,7 @@ Desde la raíz con Bash, Docker, Python 3, OpenSSL y .NET 10 ejecutar `bash dato
 2. Escribir venta, detalles, pago, stock, caja y Outbox en la misma transacción local. Al fallar la escritura debe revertirse todo. Una caja principal por sede en este piloto.
 3. Un servicio local envía tras confirmar y revisa pendientes cada 5 segundos con conexión. Reintenta con el mismo OperacionId y espera progresiva al desconectarse.
 4. En MySQL confirmar Inbox y efecto de negocio en una sola transacción. Si se repite la operación, comparar huella y devolver el resultado previo o informar conflicto. Confirmar Outbox solo tras acuse durable. La restricción única por sí sola no resuelve la sincronización.
-5. Incorporar las tablas transaccionales de pedidos y ventas en sus fases. Todavía no hay reservas ni pedidos remotos offline. Si dos cajas independientes quedan desconectadas, el stock requiere conciliación. No habilitar múltiples escritores sin resolver esa política.
+5. Integrar caja, cocina y ventas con los pedidos de mesa. Todavía no hay reservas ni pedidos remotos offline. Si dos cajas independientes quedan desconectadas, el stock requiere conciliación. No habilitar múltiples escritores sin resolver esa política.
 
 ## Consulta de mesa y carta con MySQL
 
@@ -45,3 +45,32 @@ Con Central configurada, enviar por HTTPS un POST con JSON `{"token":"<64 caract
 - La web aún usa sus adaptadores anteriores. Al conectarla, enviar el token en ambas consultas y descartar la caché al cambiar de mesa. El GET de demostración permanece independiente.
 
 `bash datos/verificar.sh` levanta también la API en el puerto local 5196 y usa curl y Python para probar dos mesas 5, carta vacía, agotados, QR revocado y salón inactivo. No reutilizar los tokens de prueba fuera de ese contenedor.
+
+## Pedidos QR con MySQL
+
+Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala ambas migraciones en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
+
+Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true`. La interfaz del personal para abrir y cerrar SesionMesa está pendiente. Un QR por sí solo permite leer la carta. Para pedir se exige una sesión de mesa abierta. No hay comprobación de presencia física. Mantener la función desactivada en producción hasta disponer de controles operativos y límites de solicitudes.
+
+### Contrato para el adaptador web
+
+1. Enviar `POST /api/v1/public/mesa/sesion` con el mismo JSON de validación del QR. Responde 403 si no está habilitada. Conservar sesionMesaId, sesionComensalId, venceUtc y el nuevo token privado durante los reintentos. Caduca a las dos horas y pierde acceso por cierre de mesa o revocación del QR. Usar HTTPS y excluir tokens y cabeceras de los registros.
+2. Leer la versión y productos de `POST /api/v1/public/carta/mesa` con el QR original. Enviar `POST /api/v1/public/pedidos` con `Authorization: Bearer <token privado>` e `Idempotency-Key: <UUID>`. Ejemplo con identificadores ficticios
+
+```json
+{
+  "sesionMesaId": "690e776d-dd9f-4f1a-8311-e10848b70cc0",
+  "sesionComensalId": "edbbe83f-035a-4468-bf29-e2d0fb925ed1",
+  "versionCarta": 1,
+  "medioPago": "caja",
+  "comentario": "Para compartir",
+  "lineas": [{"productoId":"44fbde80-8a40-5d89-8366-5d80da724bce","cantidad":2,"observacion":"Sin sal"}]
+}
+```
+
+3. La creación devuelve 201 con el pedido, estado Enviado y pago PendienteEnCaja. Guardar la clave antes de enviar. Ante red incierta reintentar con la misma sesión, clave y cuerpo. 200 devuelve el pedido existente. 409 conflicto_idempotencia indica que cambió el contenido. Ante 409 carta_cambiada refrescar la carta y solicitar confirmación antes de generar otra clave. 422 indica campos inválidos. El límite inicial es 100 líneas distintas por producto y observación, 1 a 20 unidades por línea y 140 caracteres por comentario u observación.
+4. Consultar `GET /api/v1/public/pedidos/{id}` con el mismo Bearer. 401 indica sesión inválida. 404 evita revelar pedidos ajenos. Al perder la sesión con un envío incierto, verificar con caja antes de repetir el pedido.
+
+El servidor toma los precios vigentes y conserva los importes históricos. El trigger incrementa VersionCarta al actualizar precio, publicación o disponibilidad de ProductoSucursal. Los bloqueos activos se comprueban al enviar. Los demás escritores del catálogo deben versionar también cambios de moneda, altas, bajas y sustituciones dentro de su transacción. No se descuenta inventario ni se registra un cobro. EventoSincronizacion queda pendiente de consumo por el POS.
+
+Ejecutar `bash datos/verificar.sh` para reproducir las pruebas HTTP y SQL en sis_prueba. El ajuste de permisos para crear triggers en ese contenedor descartable no se aplica al servidor del restaurante.

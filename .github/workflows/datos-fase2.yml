@@ -1,10 +1,10 @@
 name: Datos centrales y cola local
 on:
   push:
-    branches: [feature/fase-02-backend]
+    branches: [feature/fase-02-backend, feature/fase-02-pedidos-mysql]
   pull_request:
     branches: [main]
-    paths: ['datos/**', 'src/api/Datos/**', 'tests/Central/**', '.github/workflows/datos-fase2.yml']
+    paths: ['datos/**', 'src/api/**', 'tests/Central/**', '.github/workflows/datos-fase2.yml']
 permissions:
   contents: read
 jobs:

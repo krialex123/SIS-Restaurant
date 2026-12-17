@@ -21,6 +21,8 @@ var app = builder.Build();
 if (!string.IsNullOrWhiteSpace(central))
 {
     app.MapMesaEndpoints();
+    if (app.Configuration.GetValue<bool>("Pedidos:Habilitados"))
+        app.MapPedidoEndpoints();
 }
 
 if (app.Environment.IsDevelopment())
