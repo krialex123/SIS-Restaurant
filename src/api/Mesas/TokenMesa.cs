@@ -22,6 +22,6 @@ public static class TokenMesa
         return CryptographicOperations.FixedTimeEquals(CalcularHash(token!), hash);
     }
 
-    private static bool EsValido(string? token) =>
+    internal static bool EsValido(string? token) =>
         token is { Length: 64 } && token.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 }

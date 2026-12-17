@@ -34,3 +34,14 @@ Desde la raíz con Bash, Docker, Python 3, OpenSSL y .NET 10 ejecutar `bash dato
 3. Un servicio local envía tras confirmar y revisa pendientes cada 5 segundos con conexión. Reintenta con el mismo OperacionId y espera progresiva al desconectarse.
 4. En MySQL confirmar Inbox y efecto de negocio en una sola transacción. Si se repite la operación, comparar huella y devolver el resultado previo o informar conflicto. Confirmar Outbox solo tras acuse durable. La restricción única por sí sola no resuelve la sincronización.
 5. Incorporar las tablas transaccionales de pedidos y ventas en sus fases. Todavía no hay reservas ni pedidos remotos offline. Si dos cajas independientes quedan desconectadas, el stock requiere conciliación. No habilitar múltiples escritores sin resolver esa política.
+
+## Consulta de mesa y carta con MySQL
+
+Con Central configurada, enviar por HTTPS un POST con JSON `{"token":"<64 caracteres hexadecimales en minúscula>"}`. La API calcula SHA-256 sobre los 32 bytes decodificados. Mantener el token fuera de registros y parámetros de URL de la API.
+
+- `/api/v1/public/mesa/validar` devuelve token, sucursalId, sede, mesaId, salon, numero y venceUtc. Las dos horas orientan a la interfaz como en el simulador. No se crea una sesión de servidor ni se concede permiso para pedir.
+- `/api/v1/public/carta/mesa` vuelve a validar el QR y entrega la carta de la sede resuelta en MySQL. Un producto agotado sigue visible con disponible en falso. Uno sin publicar se omite. La disponibilidad corresponde al catálogo y no reserva stock.
+- Ambas rutas responden 400 por formato incorrecto, 404 por QR desconocido o local, empresa, salón o mesa inactivos y 410 por revocación en una mesa habilitada. Sin Central las rutas no se registran.
+- La web aún usa sus adaptadores anteriores. Al conectarla, enviar el token en ambas consultas y descartar la caché al cambiar de mesa. El GET de demostración permanece independiente.
+
+`bash datos/verificar.sh` levanta también la API en el puerto local 5196 y usa curl y Python para probar dos mesas 5, carta vacía, agotados, QR revocado y salón inactivo. No reutilizar los tokens de prueba fuera de ese contenedor.

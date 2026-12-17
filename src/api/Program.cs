@@ -18,6 +18,11 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+if (!string.IsNullOrWhiteSpace(central))
+{
+    app.MapMesaEndpoints();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
