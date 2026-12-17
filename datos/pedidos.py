@@ -36,7 +36,9 @@ linea = dict(productoId=plato["id"], cantidad=2, observacion="Sin sal", precio=1
 pedido = dict(sesionMesaId=sesion["sesionMesaId"], sesionComensalId=sesion["sesionComensalId"],
               versionCarta=carta["version"], medioPago="caja", lineas=[linea], total=1)
 clave = str(uuid.uuid4())
-if fase == "inicial":
+if fase == "fallo":
+    api("pedidos", pedido, token, clave, (500,))
+elif fase == "inicial":
     api("pedidos", pedido, qr["token"], clave, (401,))
     api("pedidos", pedido, token, None, (422,))
     for cambio in [dict(medioPago="online"), dict(lineas=[]), dict(lineas=[linea, linea]),

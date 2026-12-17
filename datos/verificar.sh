@@ -43,6 +43,17 @@ trap 'kill "$api" 2>/dev/null || true; docker rm -f "$id" >/dev/null || true' EX
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5196/health/live
 python3 datos/mesa.py inicial
 consulta <<< "INSERT INTO SesionMesa(EmpresaId,SucursalId,Id,MesaId) SELECT EmpresaId,SucursalId,UUID(),Id FROM Mesa WHERE SucursalId='8a6e3396-bc1b-5318-b839-8271de4df195'"
+# Fallo intencional al guardar el último registro de la transacción.
+consulta <<< "ALTER TABLE EventoSincronizacion ADD CONSTRAINT fallo_prueba CHECK (VersionPedido>1)"
+python3 datos/pedidos.py fallo
+consulta <<'SQL'
+CREATE TEMPORARY TABLE SinResiduos (Ok INT NOT NULL CHECK (Ok=1));
+INSERT INTO SinResiduos SELECT COUNT(*)=0 FROM Pedido;
+INSERT INTO SinResiduos SELECT COUNT(*)=0 FROM PedidoDetalle;
+INSERT INTO SinResiduos SELECT COUNT(*)=0 FROM PedidoEstadoHistorial;
+INSERT INTO SinResiduos SELECT COUNT(*)=0 FROM SolicitudIdempotente;
+ALTER TABLE EventoSincronizacion DROP CHECK fallo_prueba;
+SQL
 python3 datos/pedidos.py inicial
 consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
 python3 datos/pedidos.py precio
