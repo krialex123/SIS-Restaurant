@@ -1210,7 +1210,9 @@ public class RevisionPr32SegundaRevisionTests
         var contenidoLocal = string.Join(" ", c.AlmacenLocal.Claves.Select(k => c.AlmacenLocal.LeerAsync(k).Result ?? ""));
         Assert.DoesNotContain("Lomo saltado", contenidoLocal, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("alergia", contenidoLocal, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("32", contenidoLocal);
+        Assert.DoesNotContain("32.00", contenidoLocal);
+        Assert.DoesNotContain("Precio", contenidoLocal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Lineas", contenidoLocal, StringComparison.OrdinalIgnoreCase);
 
         // Cierre completo y reapertura: sessionStorage está vacío; el cliente vuelve a escanear el QR.
         var reabierto = await c.CerrarYReabrirNavegadorAsync(MesaServiceSimulado.TokenEnvioIncierto);
