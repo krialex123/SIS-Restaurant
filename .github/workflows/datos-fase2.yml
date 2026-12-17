@@ -1,0 +1,19 @@
+name: Datos centrales y cola local
+on:
+  push:
+    branches: [feature/fase-02-backend, feature/fase-02-pedidos-mysql]
+  pull_request:
+    branches: [main]
+    paths: ['datos/**', 'src/api/**', 'tests/Central/**', '.github/workflows/datos-fase2.yml']
+permissions:
+  contents: read
+jobs:
+  datos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: bash datos/verificar.sh
