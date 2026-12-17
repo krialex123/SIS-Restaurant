@@ -3,8 +3,8 @@ using SisRestaurant.Web.Models;
 namespace SisRestaurant.Web.Services;
 
 /// <summary>
-/// Registro y consulta de pedidos. Contrato PROPUESTO (POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id}),
-/// pendiente de acordar con Alexander. Hoy solo existe el adaptador <c>Simulado/PedidoServiceSimulado</c>.
+/// Registro y consulta de pedidos en la web. En main (PR #35) ya existen POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id};
+/// esta rama usa el adaptador <c>Simulado/PedidoServiceSimulado</c> y la integración real con la API queda pendiente.
 /// <para>Un problema de red (sin respuesta, tiempo agotado, 5xx) se informa con <see cref="HttpRequestException"/> o
 /// <see cref="TaskCanceledException"/>: el resultado es incierto y se reintenta con la misma clave.</para>
 /// </summary>

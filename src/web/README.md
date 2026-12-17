@@ -3,17 +3,19 @@
 Blazor WebAssembly (net10.0) para que el cliente entre por el QR de su mesa, vea la carta de **su sede** desde el celular o la PC y arme el carrito.
 Desde la entrega 2 el carrito pasa por una **revisión final**, se **envía** con clave de reintento y se **sigue** en «Mis pedidos». El servidor de pedidos es **simulado dentro del navegador**: no se crea ningún pedido, venta ni pago real y nada llega al POS. Cocina queda para la entrega 4 (opcional).
 
-> **Qué es real y qué es simulado (estado actual)**
+> **Estado actual respecto a `main` (PR #34 y #35 ya mergeados)**
 >
-> | Parte | Estado | Detalle |
-> |---|---|---|
-> | Carta (`GET /api/v1/public/carta`) | Real **o** simulada | `Modo = Api` usa la API de demostración existente; `Modo = Simulado` (por defecto) usa `wwwroot/demo`. |
-> | Validación del QR (`POST /mesa/validar`) | **Simulada siempre** | El endpoint **no existe** en la API. Es una propuesta pendiente de acordar con Alexander. |
-> | Carta por sede | Simulada | La API de demostración devuelve una sola carta y no recibe la sede. En simulación hay dos sedes (Centro y Norte). |
-> | Pedidos (`POST /pedidos`, `GET /pedidos/{id}`) | **Simulados siempre** | Los endpoints **no existen** en la API ni en `feature/fase-02-backend`. `PedidoServiceSimulado` hace de servidor en el navegador (sessionStorage). |
-> | Sesión de mesa y de comensal | Simuladas | `MesaServiceSimulado` abre una **atención** (`SesionMesaId`) por mesa y registra a cada comensal (`SesionComensalId`). En el piloto real los emitiría y validaría la API. Son **propuestas** para acordar con Alexander. |
-> | Bloqueos de productos por sede | **Simulados** | `BloqueosProductoDemo` (temporal, hasta fin del día operativo, hasta habilitación manual, oculto). Se manejan desde `/demo`. No hay endpoint ni tabla todavía. |
-> | Cobros (individual, agrupado, mesa completa) | **Simulados** | `PedidoServiceSimulado.RegistrarCobroAsync` hace de caja. El pago en línea sigue deshabilitado. Nada llega al POS. |
+> | Capacidad | Qué ya ofrece la API en `main` | Qué sigue simulado en `src/web` | Qué queda pendiente |
+> |---|---|---|---|
+> | Validación de QR de mesa | `POST /api/v1/public/mesa/validar` (PR #34, MySQL) | `MesaServiceSimulado` en `sessionStorage` | Conectar `src/web` al endpoint real y alinear campos (`docs/CONTRATOS-PR32.md`) |
+> | Carta por mesa / sede | `POST /api/v1/public/carta/mesa` (PR #34) y `GET /api/v1/public/carta` | `CartaServiceSimulado` (`wwwroot/demo`) por defecto | Consumir `POST /api/v1/public/carta/mesa` desde la web |
+> | Sesión de mesa | `POST /api/v1/public/mesa/sesion` (PR #35, `SesionMesaId`) | `MesaServiceSimulado` (incluye `SesionComensalId`) | Acordar `SesionComensalId` y cierre de sesión desde caja/POS |
+> | Registro y consulta de pedido | `POST /api/v1/public/pedidos` y `GET /api/v1/public/pedidos/{id}` (PR #35, con `Idempotency-Key`) | `PedidoServiceSimulado` en `sessionStorage` | Adaptador HTTP real de pedidos y alineación de campos/estados |
+> | Listado propio (`Mis pedidos`) | No expuesto todavía | `PedidoServiceSimulado.ListarPropiosAsync` | Definir y exponer `GET /api/v1/public/pedidos` filtrado por atención/comensal |
+> | Bloqueos por sede y día operativo | No expuesto todavía | `BloqueosProductoDemo` con hora de corte configurable por sucursal | Endpoint/persistencia en backend |
+> | Cobros en caja y paso a POS | No expuesto todavía | `PedidoServiceSimulado.RegistrarCobroAsync` (pago en línea deshabilitado) | Integración POS y pasarela en etapas posteriores |
+>
+> **Limitación conocida en modo simulado al cerrar la pestaña:** el servidor simulado vive en `sessionStorage` (no se guardan pedidos, tokens ni credenciales en `localStorage`). Si se cierra la pestaña durante un envío incierto, el navegador borra `sessionStorage` y el registro simulado se pierde; al volver a escanear el QR, la web lee solo una referencia mínima sin datos sensibles en `localStorage` (mesa, hora `HH:mm` y código corto de 8 caracteres) y bloquea el reenvío automático hasta que el cliente confirme en «Mis pedidos» o con caja. Con la API real sobre MySQL (`main`), el pedido permanece persistido en el servidor.
 >
 > La interfaz lo indica siempre: banner superior, etiqueta **DEMO** junto a la mesa y aviso en la pantalla de acceso.
 

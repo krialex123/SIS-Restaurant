@@ -26,7 +26,7 @@ public sealed record SalonDemo(Guid Id, string Nombre, int Indice);
 
 /// <summary>
 /// Adaptador SIMULADO de la validación del QR y de las sesiones de atención. Reemplaza a POST /api/v1/public/mesa/validar
-/// y a la gestión de sesiones del backend, que todavía NO existen (propuesta pendiente de acordar con Alexander).
+/// y la gestión de sesiones en modo simulado (en main ya existen POST /api/v1/public/mesa/validar y POST /api/v1/public/mesa/sesion; la integración web-API queda pendiente).
 /// <para>Reglas que respeta (revisión del PR #32):</para>
 /// <list type="bullet">
 /// <item>La mesa tiene identidad permanente (sede + salón + mesa) y, a lo sumo, UNA atención abierta (<c>SesionMesaId</c>).</item>

@@ -10,8 +10,8 @@ namespace SisRestaurant.Web.Models;
 /// <item><b>Sesión temporal de atención</b>: <see cref="SesionMesaId"/> (la comparten todos los comensales de la misma atención)
 /// y <see cref="SesionComensalId"/> (identifica a cada celular dentro de esa atención).</item>
 /// </list>
-/// SUPUESTO: forma propuesta para la respuesta de POST /api/v1/public/mesa/validar. Ese contrato NO existe todavía en la API
-/// y está pendiente de acordar con Alexander; hoy se genera en <c>MesaServiceSimulado</c>. Los campos nuevos son opcionales
+/// Contexto de mesa usado en la web. En main (PR #34 y #35) ya existen POST /api/v1/public/mesa/validar y POST /api/v1/public/mesa/sesion
+/// (ver src/web/docs/CONTRATOS-PR32.md); en esta rama se genera en <c>MesaServiceSimulado</c>. Los campos de sesión son opcionales
 /// para que un contexto guardado por una entrega anterior siga leyéndose (sin sesión no se puede enviar y se pide volver a escanear).
 /// </summary>
 public sealed record ContextoMesa(

@@ -51,12 +51,25 @@
   - Mientras la sesión siga **abierta y vigente**, el reintento con la misma `Idempotency-Key` devuelve el pedido registrado sin duplicar.
   - Si la sesión se **cerró, venció o revocó** antes de completar el reintento, el servidor **no expone** el pedido ni crea otro: la web descarta el pendiente local, evita reintentarlo en una atención nueva e indica al cliente que escanee el QR o confirme en caja (donde el pedido ya figura en el historial de la atención anterior).
 
-### 2.2 Recarga de página vs. cierre y reapertura del navegador
+### 1.4 Resumen comparativo (API en `main` vs. simulación en `src/web` vs. pendiente)
+
+| Capacidad | Ya existe en la API (`main`, PR #34 y #35) | Sigue simulado en `src/web` | Pendiente |
+|---|---|---|---|
+| Validación de QR | `POST /api/v1/public/mesa/validar` | `MesaServiceSimulado` (`sessionStorage`) | Adaptador HTTP real + alinear nombres de campos |
+| Carta de mesa/sede | `POST /api/v1/public/carta/mesa` y `GET /api/v1/public/carta` | `CartaServiceSimulado` (`wwwroot/demo`) | Consumir `POST /api/v1/public/carta/mesa` |
+| Sesión de atención | `POST /api/v1/public/mesa/sesion` | `MesaServiceSimulado` (con `SesionComensalId`) | Acordar `SesionComensalId` y cierre desde POS |
+| Crear y consultar pedido | `POST /api/v1/public/pedidos`, `GET /api/v1/public/pedidos/{id}` | `PedidoServiceSimulado` (`sessionStorage`) | Adaptador HTTP real + verificación de persistencia |
+| Listado de pedidos propios | — | `PedidoServiceSimulado.ListarPropiosAsync` | Endpoint `GET /api/v1/public/pedidos` por sesión |
+| Bloqueos por sede / día operativo | — | `BloqueosProductoDemo` | Contrato y persistencia backend |
+| Cobros en caja / POS | — | `PedidoServiceSimulado.RegistrarCobroAsync` | Integración POS (fuera de esta entrega) |
+
+### 2.2 Recarga de página vs. cierre y reapertura de la pestaña
 - **Recarga de página (F5):** `sessionStorage` se conserva intacto; se recuperan mesa, carrito, envío pendiente y reintento automático con la misma `Idempotency-Key`.
-- **Cierre completo de pestaña/navegador y reapertura:** `sessionStorage` se pierde. Como estrategia híbrida segura:
-  - `IAlmacenLocal` (`localStorage`) guarda **únicamente** referencias mínimas con vencimiento (`VenceUtc`, purgadas automáticamente al expirar): `sisweb.recuperacion.identidades` (`SesionMesaId`, `SesionComensalId`, `VenceUtc`) y `sisweb.recuperacion.envios` (solo `ClaveIdempotencia`, sede/salón/mesa y `VenceUtc`). **Nunca** se guardan platos, cantidades, precios, observaciones ni datos personales en `localStorage`.
-  - Al reabrir y escanear el mismo QR mientras la atención sigue abierta, la web restaura el comensal, consulta `ListarPropiosAsync` (servidor como fuente de verdad) para recuperar sus pedidos y muestra un aviso no invasivo si había un envío en vuelo al cerrarse la pestaña — sin reenviar a ciegas ni duplicar.
-  - Si `localStorage` también se borró (p. ej. modo privado), se abre una sesión limpia con carrito vacío y **nunca** se generan duplicados.
+- **Cierre completo de pestaña (`page.close()`) y reapertura:** el navegador borra todo `sessionStorage`.
+  - **Limitación honesta del modo simulado:** como `PedidoServiceSimulado` y `MesaServiceSimulado` guardan su estado en `sessionStorage` (para no colocar pedidos, sesiones ni credenciales en `localStorage`), cerrar la pestaña también borra el registro del servidor simulado. Con la API real sobre MySQL (`main`), el pedido sí permanece persistido en el servidor.
+  - `IAlmacenLocal` (`localStorage`) guarda **únicamente** referencias mínimas con vencimiento (`VenceUtc`, purgadas al expirar): `sisweb.recuperacion.identidades` (`SesionMesaId`, `SesionComensalId`, `VenceUtc`) y `sisweb.recuperacion.envios` (`ClaveIdempotencia`, sede/salón/mesa, hora `CreadoUtc`, `ClaveMesa` y `VenceUtc`). **Nunca** se guardan credenciales, tokens de QR, platos, precios, observaciones ni datos personales en `localStorage`.
+  - Al reabrir la pestaña y volver a escanear el QR, la web detecta la referencia del envío previo en `localStorage`, muestra al cliente un aviso claro con **mesa, hora (`HH:mm`) y código de referencia corto (8 caracteres)** para que verifique en «Mis pedidos» o con caja antes de volver a enviar, y mantiene deshabilitado «Confirmar y enviar» hasta que confirme esa verificación (sin reenviar ni duplicar automáticamente).
+  - Cuando caja cierra la atención (`CerrarAtencionAsync`), las referencias locales de esa mesa se limpian para que una **nueva atención** no herede avisos ni datos de la anterior.
 - **Propuesta con backend real:** emitir un token de comensal de vida corta en cookie `HttpOnly; SameSite=Lax; Secure` (o almacenamiento local cifrado/opaco de un token revocable) + `GET /api/v1/public/pedidos` para reconstruir el estado 100% desde el servidor tras reabrir el navegador.
 
 ### 2.3 Cierre del día operativo configurable por sucursal
