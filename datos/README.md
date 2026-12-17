@@ -48,9 +48,9 @@ Con Central configurada, enviar por HTTPS un POST con JSON `{"token":"<64 caract
 
 ## Pedidos QR con MySQL
 
-Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala ambas migraciones en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
+Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala 001, 002 y 003 en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
 
-Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true`. La interfaz del personal para abrir y cerrar SesionMesa está pendiente. Un QR por sí solo permite leer la carta. Para pedir se exige una sesión de mesa abierta. No hay comprobación de presencia física. Mantener la función desactivada en producción hasta disponer de controles operativos y límites de solicitudes.
+Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true`. La API de apertura y cierre se describe más abajo. Falta conectar la interfaz WPF. Un QR por sí solo permite leer la carta. Para pedir se exige una sesión de mesa abierta. No hay comprobación de presencia física. Mantener la función desactivada en producción hasta disponer de controles operativos y límites de solicitudes.
 
 ### Contrato para el adaptador web
 
@@ -74,3 +74,59 @@ Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true
 El servidor toma los precios vigentes y conserva los importes históricos. El trigger incrementa VersionCarta al actualizar precio, publicación o disponibilidad de ProductoSucursal. Los bloqueos activos se comprueban al enviar. Los demás escritores del catálogo deben versionar también cambios de moneda, altas, bajas y sustituciones dentro de su transacción. No se descuenta inventario ni se registra un cobro. EventoSincronizacion queda pendiente de consumo por el POS.
 
 Ejecutar `bash datos/verificar.sh` para reproducir las pruebas HTTP y SQL en sis_prueba. El ajuste de permisos para crear triggers en ese contenedor descartable no se aplica al servidor del restaurante.
+
+## Control de mesas desde el POS
+
+Aplicar `datos/mysql/003_acceso_pos.sql` sobre 002 con una cuenta de migración, primero en una copia. Para la prueba local es suficiente ejecutar `bash datos/verificar.sh`. La prueba usa un contenedor descartable y credenciales ficticias. No ejecutar los INSERT de esa prueba en el restaurante. Si la actualización falla, desactivar Pos y restaurar la copia previa en lugar de borrar tablas.
+
+Configurar `ConnectionStrings__Central` y `Pos__Habilitado=true` en la API. Los pedidos tienen un interruptor independiente, `Pedidos__Habilitados=true`. En desarrollo, las rutas de demostración de salones y mesas solo se usan con el POS central apagado. No se necesita cambiar la URL de los listados para probar el adaptador de escritorio.
+
+### Dar acceso a una caja de prueba
+
+1. Registrar el dispositivo en Dispositivo bajo su empresa y sucursal. Generar 32 bytes aleatorios por caja mediante un generador criptográfico. En PowerShell 7 se puede usar el siguiente bloque. El valor privado queda en memoria y la salida muestra únicamente la huella.
+
+```powershell
+$bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+$tokenPos = [Convert]::ToHexString($bytes).ToLowerInvariant()
+$huella = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
+$huella
+```
+
+2. Sustituir los cuatro marcadores y ejecutar la sentencia con una cuenta de administración. El ejemplo da acceso durante ocho horas y permite operar mesas. Conceder GestionQr solo al dispositivo encargado de los códigos. Un dispositivo con ambos permisos a cero tiene acceso de lectura.
+
+```sql
+INSERT INTO AccesoPos (EmpresaId,SucursalId,DispositivoId,Huella,GestionMesas,GestionQr,VenceUtc)
+VALUES ('<empresa>','<sucursal>','<dispositivo>',UNHEX('<huella>'),1,0,UTC_TIMESTAMP(6)+INTERVAL 8 HOUR);
+```
+
+3. Enviar el token privado mediante `Authorization: Bearer <tokenPos>` únicamente desde el POS por HTTPS. No colocarlo en Blazor, archivos versionados, capturas ni URL. La autenticación identifica al dispositivo. El inicio de sesión individual del cajero sigue pendiente. Para revocar, actualizar RevocadoUtc con UTC_TIMESTAMP(6) filtrando empresa, sucursal y dispositivo. Para renovar, reemplazar Huella y VenceUtc y limpiar RevocadoUtc en esa misma fila.
+
+### Contrato para escritorio
+
+Rutas relativas a `/api/v1/pos`. No se envían empresa, sucursal ni credenciales de MySQL. Los cambios usan las claves devueltas por la consulta más reciente y no necesitan cuerpo.
+
+| Método y ruta | Resultado |
+| --- | --- |
+| GET /salones | Lista de salones con id, nombre, activo y sucursalId. |
+| GET /mesas | Incluye salonId, numero, capacidad, activo, sesionMesaId y qrId. Los dos últimos son nulos si la mesa está cerrada o sin QR vigente, respectivamente. Filtrar por salonId. |
+| POST /mesas/{mesaId}/abrir | Devuelve sesionMesaId. Una apertura simultánea devuelve la misma sesión. |
+| POST /mesas/{mesaId}/cerrar/{sesionId} | 204 al cerrar. Bloquea el cierre si quedan pedidos en atención o sin pagar, salvo rechazados o cancelados. Una solicitud antigua no cierra una sesión nueva. |
+| POST /mesas/{mesaId}/qr | Emite el primer QR o uno nuevo tras revocar. Devuelve qrId y token una sola vez. |
+| POST /mesas/{mesaId}/qr/{qrId}/reemplazar | Revoca el anterior y emite el nuevo en la misma transacción. Las sesiones de cliente asociadas al QR anterior pierden acceso. |
+| DELETE /mesas/{mesaId}/qr/{qrId} | Revoca el código vigente y devuelve 204. |
+
+Los listados conservan restauranteId como alias de sucursalId para el adaptador de demostración. Una mesa activa está habilitada, una abierta tiene sesionMesaId. Una mesa cerrada permite consultar la carta con un QR vigente. Se requiere sesión abierta para pedir. La rotación no elimina pedidos existentes. Evitar rotar durante la atención salvo extravío o exposición.
+
+Ante 401 revisar la credencial, ante 403 revisar los permisos del dispositivo. 404 indica mesa no visible. Ante 409 recargar el estado antes de decidir. No repetir automáticamente la emisión si se perdió la respuesta. Consultar qrId y reemplazar explícitamente si se perdió el token. Ante 503 mantener las ventas locales y reintentar la consulta. HistorialMesaPos registra las operaciones confirmadas por dispositivo sin guardar el token.
+
+### Imprimir el QR
+
+La herramienta genera un SVG de la dirección /mesa/{token} en el equipo del encargado. Usar una carpeta privada fuera del repositorio. El SVG contiene el acceso a la mesa. Introducir el token del QR cuando se solicite, nunca la credencial del POS.
+
+```powershell
+python -m pip install qrcode==8.2
+python datos/probar_qr.py
+python datos/qr_mesa.py https://carta.example "$HOME/mesa-5.svg"
+```
+
+Sustituir el dominio de ejemplo por la raíz de la carta. Verificar en un teléfono la sede, el salón y la mesa antes de colocar el impreso. El servidor web debe evitar registrar la ruta completa del QR.

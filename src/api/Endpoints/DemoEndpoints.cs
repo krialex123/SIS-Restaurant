@@ -3,7 +3,7 @@ namespace SisRestaurant.Api.Endpoints;
 
 public static class DemoEndpoints
 {
-    public static void MapDemoEndpoints(this WebApplication app)
+    public static void MapDemoEndpoints(this WebApplication app, bool incluirPos = true)
     {
         var restauranteId = Guid.Parse(
             "550e8400-e29b-41d4-a716-446655440001");
@@ -70,6 +70,8 @@ public static class DemoEndpoints
             }))
             .WithName("ObtenerCartaDemo")
             .WithTags("Carta digital");
+
+        if (!incluirPos) return;
 
         // Salones del restaurante.
         app.MapGet("/api/v1/pos/salones", () =>

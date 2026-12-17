@@ -17,6 +17,25 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+var pos = !string.IsNullOrWhiteSpace(central) && app.Configuration.GetValue<bool>("Pos:Habilitado");
+
+app.Use(async (http, siguiente) =>
+{
+    try
+    {
+        await siguiente();
+    }
+    catch (MySql.Data.MySqlClient.MySqlException error) when
+        (!http.Response.HasStarted && (error.IsTransient || error.Number is 0 or 1042 or 2002 or 2003 or 2006 or 2013))
+    {
+        app.Logger.LogWarning("Central no disponible. Código {Codigo}, solicitud {Id}", error.Number, http.TraceIdentifier);
+        http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        http.Response.Headers.CacheControl = "no-store";
+        await http.Response.WriteAsJsonAsync(new { codigo = "central_no_disponible", correlacion = http.TraceIdentifier });
+    }
+});
+
+if (pos) app.MapPosEndpoints();
 
 if (!string.IsNullOrWhiteSpace(central))
 {
@@ -30,7 +49,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 
     // Datos ficticios exclusivamente para desarrollo.
-    app.MapDemoEndpoints();
+    app.MapDemoEndpoints(incluirPos: !pos);
 }
 
 // Estado general de la API.
