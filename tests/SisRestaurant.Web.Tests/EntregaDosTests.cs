@@ -48,8 +48,11 @@ internal sealed class PedidoServiceEspia(PedidoServiceSimulado servidor, ISesion
 
     public bool ClaveGuardadaAntesDeEnviar { get; private set; }
 
-    /// <summary>Cede el control antes de llegar al servidor (simula la latencia de red para probar clics repetidos).</summary>
-    public bool Ceder { get; set; }
+    /// <summary>
+    /// Retiene el envío antes de llegar al servidor hasta que la prueba complete la tarea (simula latencia de red
+    /// determinista para probar clics repetidos; Task.Yield no garantiza que el primer envío siga en curso).
+    /// </summary>
+    public TaskCompletionSource? Pausa { get; set; }
 
     public bool EsSimulado => true;
 
@@ -58,9 +61,9 @@ internal sealed class PedidoServiceEspia(PedidoServiceSimulado servidor, ISesion
     {
         ClaveGuardadaAntesDeEnviar = (await almacen.LeerAsync(EnvioPedidoState.ClaveEnvioDe(contexto)))?.Contains(claveIdempotencia) == true;
         Envios.Add((solicitud, claveIdempotencia));
-        if (Ceder)
+        if (Pausa is { } pausa)
         {
-            await Task.Yield();
+            await pausa.Task;
         }
 
         if (FallosAntesDeLlegar > 0)

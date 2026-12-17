@@ -525,11 +525,13 @@ public class RevisionPr32ConectividadTests
         var local = new LocalSimulado();
         var c = await local.CelularAsync("demo-m05");
         c.Agregar("Lomo saltado");
-        c.Pedidos.Ceder = true;
+        var red = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        c.Pedidos.Pausa = red;
 
-        // Doble clic en «Confirmar y enviar».
+        // Doble clic en «Confirmar y enviar» mientras el primer envío sigue en la red.
         var primero = c.Envio.ConfirmarAsync();
         var segundo = c.Envio.ConfirmarAsync();
+        red.SetResult();
         var resultados = await Task.WhenAll(primero, segundo);
 
         Assert.Contains(resultados, r => r.Estado == EstadoConfirmacion.Enviado);
@@ -538,7 +540,7 @@ public class RevisionPr32ConectividadTests
         Assert.Equal(1, await local.PedidosEnServidorAsync());
 
         // Varios reintentos de un envío incierto: siempre la misma clave y un solo pedido.
-        c.Pedidos.Ceder = false;
+        c.Pedidos.Pausa = null;
         c.Agregar("Chicha morada");
         c.Pedidos.FallosAntesDeLlegar = 2;
         Assert.Equal(EstadoConfirmacion.Verificando, (await c.Envio.ConfirmarAsync()).Estado);
