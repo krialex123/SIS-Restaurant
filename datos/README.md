@@ -48,7 +48,7 @@ Con Central configurada, enviar por HTTPS un POST con JSON `{"token":"<64 caract
 
 ## Pedidos QR con MySQL
 
-Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala 001, 002 y 003 en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
+Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala 001, 002, 003 y 004 en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
 
 Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true`. La API de apertura y cierre se describe más abajo. Falta conectar la interfaz WPF. Un QR por sí solo permite leer la carta. Para pedir se exige una sesión de mesa abierta. No hay comprobación de presencia física. Mantener la función desactivada en producción hasta disponer de controles operativos y límites de solicitudes.
 
@@ -92,7 +92,7 @@ $huella = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData
 $huella
 ```
 
-2. Sustituir los cuatro marcadores y ejecutar la sentencia con una cuenta de administración. El ejemplo da acceso durante ocho horas y permite operar mesas. Conceder GestionQr solo al dispositivo encargado de los códigos. Un dispositivo con ambos permisos a cero tiene acceso de lectura.
+2. Sustituir los cuatro marcadores y ejecutar la sentencia con una cuenta de administración. El ejemplo da acceso durante ocho horas y permite operar mesas. Conceder GestionQr solo al dispositivo encargado de los códigos. Con ambos permisos a cero solo se consultan salones y mesas. La bandeja tiene permisos independientes.
 
 ```sql
 INSERT INTO AccesoPos (EmpresaId,SucursalId,DispositivoId,Huella,GestionMesas,GestionQr,VenceUtc)
@@ -130,3 +130,39 @@ python datos/qr_mesa.py https://carta.example "$HOME/mesa-5.svg"
 ```
 
 Sustituir el dominio de ejemplo por la raíz de la carta. Verificar en un teléfono la sede, el salón y la mesa antes de colocar el impreso. El servidor web debe evitar registrar la ruta completa del QR.
+
+## Bandeja de pedidos QR en caja
+
+Antes de actualizar una API con el POS activo, respaldar la base y aplicar `datos/mysql/004_bandeja_pos.sql` una vez sobre 003. El acceso del POS consulta los dos campos nuevos incluso si los pedidos están apagados. Validar primero en una copia. Si falla la migración, volver a la versión anterior y restaurar el respaldo. El inicio de la API no migra volúmenes existentes.
+
+La bandeja requiere Central, `Pos__Habilitado=true`, `Pedidos__Habilitados=true` y el Bearer del dispositivo. Al migrar, todas las cajas comienzan sin acceso a pedidos. Un administrador puede habilitar una sola caja sustituyendo los tres UUID y comprobando que se actualiza una fila.
+
+```sql
+UPDATE AccesoPos SET VerPedidos=1, DecidirPedidos=1
+WHERE EmpresaId='<empresa>' AND SucursalId='<sucursal>' AND DispositivoId='<dispositivo>';
+```
+
+Para lectura sin decisión usar VerPedidos=1 y DecidirPedidos=0. Para revocar ambos ponerlos a cero. Nunca enviar el token del dispositivo a la web del comensal.
+
+### Contrato para el escritorio
+
+| Operación | Comportamiento |
+| --- | --- |
+| GET /api/v1/pos/pedidos | Devuelve un arreglo de pedidos QR de la sucursal, más recientes primero. Incluye los resueltos. |
+| GET /api/v1/pos/pedidos?pendientes=true | Solo solicitudes pendientes de decisión. Un pedido aceptado sin pagar deja esta lista y permanece en la general. |
+| GET /api/v1/pos/pedidos/{id} | Consulta el detalle actual por UUID, incluso si la mesa se cerró. |
+| POST /api/v1/pos/pedidos/{id}/decision | Recibe JSON y devuelve el pedido actualizado. |
+
+El listado admite filtros combinables `mesaId` (UUID de la mesa), `numero` (número exacto del pedido), `pagina` (desde 1) y `limite` (1 a 100, por defecto 50). Cada elemento incluye id, numero, sucursalId, sesionMesaId, mesaId, mesaNumero, salonId, salon, registradoUtc, moneda, total, medioPago, estado, estadoPago, versionPedido, comentario, motivoRechazo y lineas con nombre, productoId, cantidad, precioUnitario, subtotal y observacion. Los importes son los del pedido original.
+
+En WPF actualizar por id y conservar la versión más reciente. No usar el número de mesa como clave. Al cambiar la lista durante la paginación, refrescar desde la primera página. La bandeja no sustituye al consumo durable de eventos en SQLite.
+
+Aceptar con `{"aceptar":true}` o rechazar con `{"aceptar":false,"motivo":"Cocina cerrada"}`. El motivo se muestra al comensal. Usar entre 1 y 200 caracteres tras recortar espacios. No incluir datos internos. La API pasa de Enviado a Aceptado o Rechazado, registra el dispositivo y genera un evento en la misma transacción. El comensal puede consultar el resultado con su sesión vigente mediante GET /api/v1/public/pedidos/{id}.
+
+Si se pierde la respuesta, repetir el mismo cuerpo para el mismo pedido. El servidor responde 200 con el estado actual sin duplicar el historial. Un cambio de decisión o de motivo devuelve 409 y exige refrescar. 400 indica filtros inválidos, 401 credencial inválida, 403 permiso insuficiente, 404 pedido inexistente o ajeno y 422 decisión inválida.
+
+Aceptar mantiene el pago pendiente. Rechazar tampoco crea un cobro. Excluir los rechazados de las cuentas por cobrar aunque el campo de pago siga pendiente. Esta entrega no registra ventas, no modifica inventario y no envía comandas a cocina.
+
+### Reproducción
+
+Ejecutar `bash datos/verificar.sh` desde la raíz. Los casos de bandeja crean datos temporales en sis_prueba. El escenario de reversión provoca un fallo al insertar el evento y comprueba que el pedido siga pendiente sin un nuevo registro de historial. También se prueban solicitudes simultáneas con decisiones iguales y opuestas.
