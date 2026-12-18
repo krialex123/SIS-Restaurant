@@ -160,28 +160,17 @@ public sealed class EnvioPedidoState(
     /// Referencia de un envío incierto cuya pestaña se cerró antes de confirmar el resultado (sessionStorage se perdió, pero
     /// localStorage conservó solo el código corto y la mesa). Permite avisar sin reenviar a ciegas ni duplicar.
     /// </summary>
+    /// <summary>
+    /// Aviso de envío incierto tras cierre de pestaña. Solo coincide si la referencia vigente pertenece exactamente a la
+    /// misma mesa, atención y comensal (<see cref="ContextoMesa.ClaveComensal"/>); nunca atribuye un envío solo por mesa.
+    /// </summary>
     public ReferenciaEnvioTrasCierre? AvisoTrasCierre
-    {
-        get
-        {
-            if (mesa.Contexto is not { TieneSesion: true } actual || _pendientes.ContainsKey(actual.ClaveComensal))
-            {
-                return null;
-            }
-
-            var ahora = _reloj.GetUtcNow();
-            if (_referenciasLocal.TryGetValue(actual.ClaveComensal, out var propia) && propia.VenceUtc > ahora)
-            {
-                return propia;
-            }
-
-            // Si cerrar la pestaña también borró la sesión simulada en sessionStorage, el comensal será nuevo pero la mesa coincide.
-            return _referenciasLocal.Values
-                .Where(r => r.VenceUtc > ahora && !string.IsNullOrEmpty(r.ClaveMesa) && r.ClaveMesa == actual.ClaveMesa)
-                .OrderByDescending(r => r.CreadoUtc)
-                .FirstOrDefault();
-        }
-    }
+        => mesa.Contexto is { TieneSesion: true } actual
+           && !_pendientes.ContainsKey(actual.ClaveComensal)
+           && _referenciasLocal.TryGetValue(actual.ClaveComensal, out var propia)
+           && propia.VenceUtc > _reloj.GetUtcNow()
+            ? propia
+            : null;
 
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
         => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
@@ -244,7 +233,10 @@ public sealed class EnvioPedidoState(
         OnChange?.Invoke();
     }
 
-    /// <summary>Oculta el aviso de un envío previo tras cierre de pestaña cuando el cliente ya verificó «Mis pedidos» o con caja.</summary>
+    /// <summary>
+    /// Oculta el aviso de un envío previo tras cierre de pestaña cuando el cliente ya verificó «Mis pedidos» o con caja.
+    /// Elimina únicamente la referencia del comensal actual (misma mesa, atención y comensal), sin afectar a otros comensales.
+    /// </summary>
     public async Task DescartarAvisoTrasCierreAsync()
     {
         if (mesa.Contexto is not { TieneSesion: true } actual)
@@ -252,15 +244,8 @@ public sealed class EnvioPedidoState(
             return;
         }
 
-        var quitado = _referenciasLocal.Remove(actual.ClaveComensal);
-        foreach (var clave in _referenciasLocal.Where(kv => kv.Value.ClaveMesa == actual.ClaveMesa).Select(kv => kv.Key).ToList())
+        if (await EliminarReferenciaLocalAsync(actual.ClaveComensal))
         {
-            quitado |= _referenciasLocal.Remove(clave);
-        }
-
-        if (quitado)
-        {
-            await GuardarReferenciasLocalAsync();
             OnChange?.Invoke();
         }
     }
@@ -269,7 +254,13 @@ public sealed class EnvioPedidoState(
     public async Task LimpiarReferenciasDeMesaAsync(string claveMesa)
     {
         await InicializarAsync();
+        var vigentes = await LeerReferenciasLocalVigentesAsync();
         var quitado = false;
+        foreach (var clave in vigentes.Where(kv => kv.Value.ClaveMesa == claveMesa || kv.Key.StartsWith(claveMesa + ":", StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
+        {
+            quitado |= vigentes.Remove(clave);
+        }
+
         foreach (var clave in _referenciasLocal.Where(kv => kv.Value.ClaveMesa == claveMesa || kv.Key.StartsWith(claveMesa + ":", StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
         {
             quitado |= _referenciasLocal.Remove(clave);
@@ -277,7 +268,8 @@ public sealed class EnvioPedidoState(
 
         if (quitado)
         {
-            await GuardarReferenciasLocalAsync();
+            SincronizarReferenciasMemoria(vigentes);
+            await EscribirReferenciasLocalAsync(vigentes);
             OnChange?.Invoke();
         }
     }
@@ -606,7 +598,7 @@ public sealed class EnvioPedidoState(
         var guardado = await almacen.GuardarVerificadoAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(indice));
         if (guardado && almacenLocal is not null)
         {
-            _referenciasLocal[envio.Contexto.ClaveComensal] = new ReferenciaEnvioTrasCierre(
+            await GuardarReferenciaLocalAsync(new ReferenciaEnvioTrasCierre(
                 envio.ClaveIdempotencia,
                 envio.Contexto.ClaveComensal,
                 envio.Contexto.Sede,
@@ -614,8 +606,7 @@ public sealed class EnvioPedidoState(
                 envio.Contexto.Numero,
                 envio.CreadoUtc,
                 envio.Contexto.VenceUtc,
-                envio.Contexto.ClaveMesa);
-            await GuardarReferenciasLocalAsync();
+                envio.Contexto.ClaveMesa));
         }
 
         return guardado;
@@ -625,10 +616,7 @@ public sealed class EnvioPedidoState(
     {
         var ok = await almacen.IntentarEliminarAsync(ClaveEnvioDe(envio.Contexto));
         ok &= await almacen.IntentarGuardarAsync(ClaveIndiceEnvios, JsonSerializer.Serialize(ClavesIndice()));
-        if (_referenciasLocal.Remove(envio.Contexto.ClaveComensal))
-        {
-            await GuardarReferenciasLocalAsync();
-        }
+        await EliminarReferenciaLocalAsync(envio.Contexto.ClaveComensal);
 
         AlmacenNoDisponible |= !ok;
     }
@@ -673,12 +661,71 @@ public sealed class EnvioPedidoState(
         }
     }
 
-    private Task GuardarReferenciasLocalAsync()
+    private async Task<Dictionary<string, ReferenciaEnvioTrasCierre>> LeerReferenciasLocalVigentesAsync()
+    {
+        var vigentes = new Dictionary<string, ReferenciaEnvioTrasCierre>(StringComparer.Ordinal);
+        if (almacenLocal is null)
+        {
+            return vigentes;
+        }
+
+        var (ok, json) = await almacenLocal.IntentarLeerAsync(ClaveReferenciasLocal);
+        if (!ok || string.IsNullOrWhiteSpace(json))
+        {
+            return vigentes;
+        }
+
+        var ahora = _reloj.GetUtcNow();
+        foreach (var r in Deserializar<List<ReferenciaEnvioTrasCierre>>(json) ?? [])
+        {
+            if (r.VenceUtc > ahora)
+            {
+                vigentes[r.ClaveComensal] = r;
+            }
+        }
+
+        return vigentes;
+    }
+
+    private async Task GuardarReferenciaLocalAsync(ReferenciaEnvioTrasCierre referencia)
+    {
+        var vigentes = await LeerReferenciasLocalVigentesAsync();
+        vigentes[referencia.ClaveComensal] = referencia;
+        SincronizarReferenciasMemoria(vigentes);
+        await EscribirReferenciasLocalAsync(vigentes);
+    }
+
+    private async Task<bool> EliminarReferenciaLocalAsync(string claveComensal)
+    {
+        var vigentes = await LeerReferenciasLocalVigentesAsync();
+        var quitado = vigentes.Remove(claveComensal);
+        quitado |= _referenciasLocal.Remove(claveComensal);
+        if (quitado)
+        {
+            SincronizarReferenciasMemoria(vigentes);
+            await EscribirReferenciasLocalAsync(vigentes);
+        }
+
+        return quitado;
+    }
+
+    private void SincronizarReferenciasMemoria(Dictionary<string, ReferenciaEnvioTrasCierre> vigentes)
+    {
+        _referenciasLocal.Clear();
+        foreach (var (clave, valor) in vigentes)
+        {
+            _referenciasLocal[clave] = valor;
+        }
+    }
+
+    private Task EscribirReferenciasLocalAsync(Dictionary<string, ReferenciaEnvioTrasCierre> vigentes)
         => almacenLocal is null
             ? Task.CompletedTask
-            : _referenciasLocal.Count == 0
+            : vigentes.Count == 0
                 ? almacenLocal.IntentarEliminarAsync(ClaveReferenciasLocal)
-                : almacenLocal.IntentarGuardarAsync(ClaveReferenciasLocal, JsonSerializer.Serialize(_referenciasLocal.Values.ToList()));
+                : almacenLocal.IntentarGuardarAsync(ClaveReferenciasLocal, JsonSerializer.Serialize(vigentes.Values.ToList()));
+
+    private Task GuardarReferenciasLocalAsync() => EscribirReferenciasLocalAsync(_referenciasLocal);
 
     private List<string> ClavesIndice() => _pendientes.Values.Select(p => ClaveEnvioDe(p.Contexto)).Distinct().ToList();
 

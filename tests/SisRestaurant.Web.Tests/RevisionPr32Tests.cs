@@ -64,7 +64,8 @@ internal sealed class LocalSimulado
     public MesaServiceSimulado Mesas { get; }
     public PedidoServiceSimulado Servidor { get; }
 
-    public Task<Celular> CelularAsync(string token = "demo-m05") => Celular.CrearAsync(this, token);
+    public Task<Celular> CelularAsync(string token = "demo-m05", AlmacenLocalMemoria? almacenLocal = null, bool nuevaIdentidad = false)
+        => Celular.CrearAsync(this, token, almacenLocal, nuevaIdentidad);
 
     public Task<int> PedidosEnServidorAsync() => Servidor.ContarAsync();
 
@@ -104,11 +105,36 @@ internal sealed class Celular
     public MonitorDisponibilidad Monitor { get; }
     public ContextoMesa Contexto => Mesa.Contexto!;
 
-    public static async Task<Celular> CrearAsync(LocalSimulado local, string token)
+    public static async Task<Celular> CrearAsync(LocalSimulado local, string token, AlmacenLocalMemoria? almacenLocal = null, bool nuevaIdentidad = false)
     {
-        var celular = new Celular(local, null, null);
+        var celular = new Celular(local, null, almacenLocal);
         await celular.IniciarAsync();
-        await celular.EscanearAsync(token);
+        if (nuevaIdentidad)
+        {
+            var contexto = (await local.Mesas.ValidarAsync(token, null)).Contexto!;
+            await celular.Mesa.EstablecerAsync(contexto);
+            celular.Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
+            await celular.Revalidacion.RevalidarAsync(contexto.SucursalId);
+            celular.Monitor.Iniciar(contexto.SucursalId);
+        }
+        else
+        {
+            await celular.EscanearAsync(token);
+        }
+
+        return celular;
+    }
+
+    /// <summary>Cierra la pestaña (borra sessionStorage) y reabre conservando localStorage con una identidad específica vigente.</summary>
+    public async Task<Celular> CerrarYReabrirConIdentidadAsync(string token, IdentidadComensal identidad)
+    {
+        var celular = new Celular(Local, new AlmacenFallible(new SesionAlmacenMemoria()), AlmacenLocal);
+        await celular.IniciarAsync();
+        var contexto = (await Local.Mesas.ValidarAsync(token, identidad)).Contexto!;
+        await celular.Mesa.EstablecerAsync(contexto);
+        celular.Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
+        await celular.Revalidacion.RevalidarAsync(contexto.SucursalId);
+        celular.Monitor.Iniciar(contexto.SucursalId);
         return celular;
     }
 
@@ -1469,7 +1495,7 @@ public class RevisionPr32TerceraRevisionTests
     }
 
     [Fact]
-    public async Task CierreRealDePestanaEnSimulacion_SessionStorageBorrado_MuestraAvisoConReferenciaYNoGuardaCredenciales()
+    public async Task CierreRealDePestanaEnSimulacion_SinIdentidadVerificable_NoAtribuyeAvisoSoloPorMesaYNoGuardaCredenciales()
     {
         var local1 = new LocalSimulado();
         var tab1 = await local1.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto);
@@ -1478,7 +1504,6 @@ public class RevisionPr32TerceraRevisionTests
         // Envío con respuesta incierta: se guarda solo referencia no sensible en localStorage.
         var incierto = await tab1.Envio.ConfirmarAsync();
         Assert.Equal(EstadoConfirmacion.Verificando, incierto.Estado);
-        var claveOriginal = tab1.Envio.Pendiente!.ClaveIdempotencia;
 
         var contenidoLocal = string.Join(" ", tab1.AlmacenLocal.Claves.Select(k => tab1.AlmacenLocal.LeerAsync(k).Result ?? ""));
         Assert.DoesNotContain("Lomo saltado", contenidoLocal, StringComparison.OrdinalIgnoreCase);
@@ -1486,18 +1511,84 @@ public class RevisionPr32TerceraRevisionTests
         Assert.DoesNotContain("password", contenidoLocal, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Bearer", contenidoLocal, StringComparison.OrdinalIgnoreCase);
 
-        // Simula page.close() en navegador real: TODO sessionStorage (cliente + servidor simulado) se borra; solo sobrevive localStorage.
+        // Simula reabrir sin poder verificar la identidad previa en el servidor (solo sobrevive la referencia en localStorage,
+        // pero el servidor asigna una nueva sesión de comensal en la misma mesa): NO atribuye ni bloquea solo por coincidir la mesa.
+        await tab1.AlmacenLocal.EliminarAsync(MesaState.ClaveIdentidadesLocal);
         var local2 = new LocalSimulado(local1.Reloj.GetUtcNow());
         var tab2 = await tab1.CerrarPestanaEnSimulacionAsync(local2, MesaServiceSimulado.TokenEnvioIncierto);
 
-        Assert.NotNull(tab2.Envio.AvisoTrasCierre);
-        Assert.Equal(claveOriginal, tab2.Envio.AvisoTrasCierre!.ClaveIdempotencia);
-        Assert.Equal(tab1.Contexto.Numero, tab2.Envio.AvisoTrasCierre.MesaNumero);
-        Assert.Equal(0, await local2.PedidosEnServidorAsync()); // Nunca reenvía ni duplica automáticamente.
-
-        // Tras confirmar explícitamente que ya verificó en Mis pedidos / caja, el aviso se limpia.
-        await tab2.Envio.DescartarAvisoTrasCierreAsync();
+        Assert.NotEqual(tab1.Contexto.ClaveComensal, tab2.Contexto.ClaveComensal);
         Assert.Null(tab2.Envio.AvisoTrasCierre);
+        Assert.Equal(0, await local2.PedidosEnServidorAsync());
+    }
+
+    [Fact]
+    public async Task AvisoTrasCierre_DispositivoCompartido_OtroComensalNoVeNiBorraAvisoDeA_YPuedePedir()
+    {
+        var local = new LocalSimulado();
+        var localCompartido = new AlmacenLocalMemoria();
+
+        // Comensal A tiene un envío incierto en la mesa (deja su referencia en localStorage compartido).
+        var comensalA = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto, localCompartido);
+        comensalA.Agregar("Lomo saltado");
+        Assert.Equal(EstadoConfirmacion.Verificando, (await comensalA.Envio.ConfirmarAsync()).Estado);
+        var claveA = comensalA.Envio.Pendiente!.ClaveIdempotencia;
+
+        // Comensal B entra a la misma mesa en el mismo dispositivo (mismo localStorage, distinta sesión de comensal).
+        var comensalB = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto, localCompartido, nuevaIdentidad: true);
+        Assert.Equal(comensalA.Contexto.ClaveMesa, comensalB.Contexto.ClaveMesa);
+        Assert.Equal(comensalA.Contexto.SesionMesaId, comensalB.Contexto.SesionMesaId);
+        Assert.NotEqual(comensalA.Contexto.SesionComensalId, comensalB.Contexto.SesionComensalId);
+
+        // B NO ve el aviso de A, NO queda bloqueado para pedir y al pedir NO borra el aviso de A.
+        Assert.Null(comensalB.Envio.AvisoTrasCierre);
+        comensalB.Agregar("Chicha morada");
+        var envioB = await comensalB.Envio.ConfirmarAsync();
+        Assert.Equal(EstadoConfirmacion.Verificando, envioB.Estado); // TokenEnvioIncierto falla en red la 1ra vez
+        Assert.Equal(EstadoConfirmacion.Enviado, (await comensalB.Envio.ReintentarAsync()).Estado);
+
+        // Incluso si B intenta descartar, el aviso de A sigue intacto y A lo recupera al reabrir con su identidad vigente.
+        await comensalB.Envio.DescartarAvisoTrasCierreAsync();
+        var reabiertoA = await comensalA.CerrarYReabrirConIdentidadAsync(comensalA.Contexto.Token, comensalA.Contexto.Identidad!);
+        Assert.NotNull(reabiertoA.Envio.AvisoTrasCierre);
+        Assert.Equal(claveA, reabiertoA.Envio.AvisoTrasCierre!.ClaveIdempotencia);
+        Assert.Equal(2, await local.PedidosEnServidorAsync()); // 1 de A + 1 de B; sin reenvío automático ni duplicados.
+    }
+
+    [Fact]
+    public async Task AvisoTrasCierre_DispositivoCompartido_DescartarDeBConservaAvisoDeA_YARecuperaSinReenvioAutomatico()
+    {
+        var local = new LocalSimulado();
+        var localCompartido = new AlmacenLocalMemoria();
+
+        // A y B tienen envíos inciertos en la misma mesa y atención, compartiendo localStorage.
+        var comensalA = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto, localCompartido);
+        comensalA.Agregar("Lomo saltado");
+        Assert.Equal(EstadoConfirmacion.Verificando, (await comensalA.Envio.ConfirmarAsync()).Estado);
+        var claveA = comensalA.Envio.Pendiente!.ClaveIdempotencia;
+
+        var comensalB = await local.CelularAsync(MesaServiceSimulado.TokenEnvioIncierto, localCompartido, nuevaIdentidad: true);
+        comensalB.Agregar("Causa limeña");
+        Assert.Equal(EstadoConfirmacion.Verificando, (await comensalB.Envio.ConfirmarAsync()).Estado);
+        var claveB = comensalB.Envio.Pendiente!.ClaveIdempotencia;
+
+        // Ambos cierran su pestaña y reabren con su respectiva identidad vigente.
+        var reabiertoB = await comensalB.CerrarYReabrirConIdentidadAsync(comensalB.Contexto.Token, comensalB.Contexto.Identidad!);
+        Assert.NotNull(reabiertoB.Envio.AvisoTrasCierre);
+        Assert.Equal(claveB, reabiertoB.Envio.AvisoTrasCierre!.ClaveIdempotencia);
+
+        // B descarta SU aviso: se elimina solo el de B y se conserva intacto el de A.
+        await reabiertoB.Envio.DescartarAvisoTrasCierreAsync();
+        Assert.Null(reabiertoB.Envio.AvisoTrasCierre);
+
+        var reabiertoA = await comensalA.CerrarYReabrirConIdentidadAsync(comensalA.Contexto.Token, comensalA.Contexto.Identidad!);
+        Assert.NotNull(reabiertoA.Envio.AvisoTrasCierre);
+        Assert.Equal(claveA, reabiertoA.Envio.AvisoTrasCierre!.ClaveIdempotencia);
+        Assert.Equal(2, await local.PedidosEnServidorAsync()); // Nunca reenvía automáticamente ni duplica.
+
+        // A descarta su aviso y ya queda limpio.
+        await reabiertoA.Envio.DescartarAvisoTrasCierreAsync();
+        Assert.Null(reabiertoA.Envio.AvisoTrasCierre);
     }
 
     [Fact]
