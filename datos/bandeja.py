@@ -50,8 +50,8 @@ def comprobar():
                 {"aceptar": False, "motivo": "a"*201}, {"aceptar": True, "motivo": "otro"}):
         api(ruta+"/decision", cuerpo=mal, esperado=422)
 
-    def decidir(cuerpo):
-        return api(ruta+"/decision", cuerpo=cuerpo, esperado=(200, 409))
+    def decidir(cuerpo, dispositivo=caja):
+        return api(ruta+"/decision", token=dispositivo, cuerpo=cuerpo, esperado=(200, 409))
 
     with ThreadPoolExecutor(2) as pool:
         uno, dos = pool.map(decidir, [aceptar, aceptar])
@@ -85,7 +85,7 @@ def comprobar():
     assert vista["estadoPago"] == "PendienteEnCaja"
     ruta = listar + "/" + crear()["id"]
     with ThreadPoolExecutor(2) as pool:
-        respuestas = list(pool.map(decidir, [aceptar, rechazar]))
+        respuestas = list(pool.map(decidir, [aceptar, rechazar], [caja, "44"*32]))
     assert sum(r.get("codigo") == "ya_resuelto" for r in respuestas) == 1
     assert api(ruta) in respuestas and api(listar+"?pendientes=true") == []
 

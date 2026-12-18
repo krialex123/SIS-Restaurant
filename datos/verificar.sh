@@ -58,6 +58,13 @@ consulta <<< "UPDATE AccesoPos SET VerPedidos=1,DecidirPedidos=GestionMesas"
 python3 datos/bandeja.py lectura
 consulta <<< "UPDATE AccesoPos SET RevocadoUtc=UTC_TIMESTAMP(6) WHERE GestionMesas=0"
 python3 datos/pos.py revocada
+consulta <<'SQL'
+INSERT INTO Dispositivo(EmpresaId,SucursalId,Id,Nombre)
+ SELECT EmpresaId,Id,UUID(),'Caja A2' FROM Sucursal WHERE Nombre='Cusco';
+INSERT INTO AccesoPos(EmpresaId,SucursalId,DispositivoId,Huella,VerPedidos,DecidirPedidos,VenceUtc)
+ SELECT EmpresaId,SucursalId,Id,UNHEX(SHA2(UNHEX(REPEAT('44',32)),256)),1,1,
+ UTC_TIMESTAMP(6)+INTERVAL 1 HOUR FROM Dispositivo WHERE Nombre='Caja A2';
+SQL
 # Fallo intencional al guardar el último registro de la transacción.
 consulta <<< "ALTER TABLE EventoSincronizacion ADD CONSTRAINT fallo_prueba CHECK (VersionPedido>1)"
 python3 datos/pedidos.py fallo
@@ -94,7 +101,7 @@ CREATE TEMPORARY TABLE DecisionUnica (Ok INT NOT NULL CHECK (Ok=1));
 INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM Pedido WHERE VersionPedido=2 AND EstadoPago='PendienteEnCaja';
 INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM PedidoEstadoHistorial h JOIN Dispositivo d
  ON d.EmpresaId=h.EmpresaId AND d.SucursalId=h.SucursalId AND h.ActorId=d.Id
- WHERE h.VersionPedido=2 AND d.Nombre='Caja A';
+ WHERE h.VersionPedido=2 AND d.Nombre IN ('Caja A','Caja A2');
 INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM EventoSincronizacion WHERE VersionPedido=2;
 SQL
 consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
