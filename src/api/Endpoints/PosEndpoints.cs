@@ -5,10 +5,10 @@ using SisRestaurant.Api.Mesas;
 
 namespace SisRestaurant.Api.Endpoints;
 
-public static class PosEndpoints
+public static partial class PosEndpoints
 {
     private sealed record Acceso(Guid EmpresaId, Guid SucursalId, Guid DispositivoId,
-        bool GestionMesas, bool GestionQr);
+        bool GestionMesas, bool GestionQr, bool VerPedidos, bool DecidirPedidos);
     private sealed record Salon(Guid Id, Guid SucursalId, string Nombre, bool Activo);
     private sealed record Mesa(Guid Id, Guid SucursalId, Guid SalonId, int Numero, int Capacidad,
         bool Activa, bool SalonActivo, Guid? SesionMesaId, Guid? QrId);
@@ -21,6 +21,9 @@ public static class PosEndpoints
             Ejecutar(http, db, Salones));
         grupo.MapGet("/mesas", (HttpContext http, CentralDbContext db) =>
             Ejecutar(http, db, Mesas));
+
+        if (app.Configuration.GetValue<bool>("Pedidos:Habilitados"))
+            MapBandeja(grupo);
 
         var mesas = grupo.MapGroup("/mesas/{mesaId:guid}");
         mesas.MapPost("/abrir", (Guid mesaId, HttpContext http, CentralDbContext db) =>
@@ -47,7 +50,7 @@ public static class PosEndpoints
         var huella = TokenMesa.CalcularHash(cabecera[7..]);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var accesos = await db.Database.SqlQuery<Acceso>($"""
-            SELECT a.EmpresaId,a.SucursalId,a.DispositivoId,a.GestionMesas,a.GestionQr
+            SELECT a.EmpresaId,a.SucursalId,a.DispositivoId,a.GestionMesas,a.GestionQr,a.VerPedidos,a.DecidirPedidos
             FROM AccesoPos a
             JOIN Dispositivo d ON d.EmpresaId=a.EmpresaId AND d.SucursalId=a.SucursalId AND d.Id=a.DispositivoId
             JOIN Sucursal s ON s.EmpresaId=a.EmpresaId AND s.Id=a.SucursalId
