@@ -262,3 +262,70 @@ textarea:focus { outline: none; border-color: var(--acento); box-shadow: 0 0 0 4
 .aviso-item.revisando { display: flex; align-items: center; gap: 8px; color: var(--texto-2); font-weight: 600; }
 .pago label.deshabilitado { color: #78716C; cursor: not-allowed; }
 .tag-proximo { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 6px; background: #E7E5E4; color: #44403C; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; }
+
+/* Entrega 2 · revisión final, envío y seguimiento del pedido */
+.precio-cambio { color: #78350F; }
+.precio-cambio s { color: var(--texto-2); }
+.comentario-general { margin-top: 12px; }
+.comentario-general label { display: block; font-weight: 700; margin-bottom: 4px; }
+.comentario-general textarea { height: 64px; }
+.aviso.verificando { background: #E0F2FE; color: #0C4A6E; border-color: #7DD3FC; }
+.aviso.rechazo { background: #FEF2F2; color: #7F1D1D; border-color: #FECACA; }
+.lista-cambios { margin: 4px 0; padding-left: 18px; }
+.resumen-fila.agotado { color: #7F1D1D; }
+.revision .confirmar, .pedido-detalle .confirmar { width: 100%; margin-top: 8px; }
+.lista-pedidos { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.tarjeta-pedido { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 14px; background: var(--superficie); border-radius: var(--radio); box-shadow: var(--sombra); color: var(--texto); text-decoration: none; }
+.tarjeta-pedido:hover { box-shadow: var(--sombra-hover); }
+.cod-chico { font-weight: 900; letter-spacing: 1px; color: var(--primario-osc); }
+.estado-chip { padding: 2px 8px; border-radius: 8px; background: #E7E5E4; color: #1C1917; }
+.estado-chip.estado-aceptado, .estado-chip.estado-enpreparacion, .estado-chip.estado-listo { background: #DBEAFE; color: #1E3A8A; }
+.estado-chip.estado-entregado { background: #DCFCE7; color: #14532D; }
+.estado-chip.estado-rechazado { background: #FEE2E2; color: #7F1D1D; }
+.estado-pago.ok { color: #14532D; }
+.estado-pago.pendiente { color: #78350F; }
+.linea-tiempo { list-style: none; margin: 12px 0; padding: 12px 14px; background: var(--superficie); border-radius: var(--radio); box-shadow: var(--sombra); }
+.linea-tiempo li { padding: 4px 0; color: var(--texto-2); }
+.linea-tiempo li.hecho { color: var(--texto); }
+.linea-tiempo li.actual { font-weight: 800; color: var(--primario-osc); }
+.acciones-pedido { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.mis-pedidos-enlace { text-decoration: none; font-size: 20px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pedido-detalle { text-align: left; }
+.resumen-fila > b { white-space: nowrap; }
+.resumen-fila .demo { margin-left: 4px; }
+@media (max-width: 420px) {
+  .cabecera:has(.mis-pedidos-enlace) .marca-texto { display: none; }
+}
+
+/* Revisión PR #32 · sesiones, disponibilidad, almacenamiento y cobros */
+.precio-cambio.linea-precio { display: block; margin-top: 2px; }
+.sin-corte { white-space: nowrap; }
+.aviso-agotado { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: #FEF2F2; color: #7F1D1D; border: 1px solid #FECACA; font-size: 13.5px; text-align: left; }
+.aviso-agotado b { display: block; margin-bottom: 2px; }
+.aviso-agotado p { margin: 2px 0 6px; color: #450A0A; }
+.alternativas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.alternativas .help { width: 100%; }
+.chip-alternativa { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid #FDBA74; background: #FFF7ED; color: #7C2D12; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none; }
+.chip-alternativa:hover { background: #FFEDD5; }
+.retirar-agotados { width: 100%; margin-top: 8px; }
+.aviso.otra-atencion { background: #F5F3FF; color: #3B0764; }
+.aviso.almacen, .banner-almacen { background: #FFF1F2; color: #881337; }
+.banner-almacen { padding: 8px 16px; font-size: 13px; text-align: center; border-bottom: 1px solid #FECDD3; }
+.enlace-simulador { margin-left: 6px; font-weight: 700; color: inherit; }
+.info-mesa .info-sesion dd { font-variant-numeric: tabular-nums; letter-spacing: .3px; }
+.comensales-info { max-width: 360px; font-size: 13px; }
+.cuenta-atencion { margin-top: 8px; }
+.tarjeta-pedido .estado-chip, .tarjeta-pedido .estado-pago { font-size: 12.5px; justify-self: start; }
+.tarjeta-pedido .estado-pago { justify-self: end; text-align: right; }
+.simulador { max-width: 860px; }
+.sim-bloque { margin: 14px 0; padding: 12px 14px; background: var(--superficie); border-radius: var(--radio); box-shadow: var(--sombra); text-align: left; }
+.sim-bloque h2 { margin: 0 0 8px; font-size: 17px; }
+.sim-acciones .btn { flex: 1 1 220px; }
+.sim-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.sim-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; }
+.sim-form select, .sim-form input { min-height: 40px; padding: 6px 8px; border: 1px solid var(--borde); border-radius: 10px; font: inherit; }
+.sim-lista { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sim-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 10px; font-size: 13.5px; }
+.sim-lista li.cerrado { opacity: .75; }
+.sim-lista label { display: flex; gap: 8px; align-items: center; }

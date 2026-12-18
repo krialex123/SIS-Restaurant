@@ -3,7 +3,7 @@ using SisRestaurant.Web.Services;
 
 namespace SisRestaurant.Web.Components;
 
-/// <summary>Base para componentes que se vuelven a dibujar cuando cambia el carrito, la mesa o la revalidación de la carta.</summary>
+/// <summary>Base para componentes que se vuelven a dibujar cuando cambia el carrito, la mesa, la revalidación de la carta o el envío del pedido.</summary>
 public abstract class ComponenteSuscrito : ComponentBase, IDisposable
 {
     [Inject]
@@ -15,6 +15,9 @@ public abstract class ComponenteSuscrito : ComponentBase, IDisposable
     [Inject]
     protected RevalidacionCartaState Revalidacion { get; set; } = default!;
 
+    [Inject]
+    protected EnvioPedidoState Envio { get; set; } = default!;
+
     protected virtual void OnCambio()
     {
     }
@@ -24,6 +27,7 @@ public abstract class ComponenteSuscrito : ComponentBase, IDisposable
         Carrito.OnChange += Actualizar;
         Mesa.OnChange += Actualizar;
         Revalidacion.OnChange += Actualizar;
+        Envio.OnChange += Actualizar;
     }
 
     private void Actualizar()
@@ -37,6 +41,7 @@ public abstract class ComponenteSuscrito : ComponentBase, IDisposable
         Carrito.OnChange -= Actualizar;
         Mesa.OnChange -= Actualizar;
         Revalidacion.OnChange -= Actualizar;
+        Envio.OnChange -= Actualizar;
         GC.SuppressFinalize(this);
     }
 }

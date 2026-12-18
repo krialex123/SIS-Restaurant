@@ -20,10 +20,15 @@ else if (_resultado.Contexto is { } contexto)
         <p class="ds">Estás en:</p>
         <InfoMesa Contexto="contexto" Grande="true" />
         <p class="ds">No necesitas registrarte. Tu sesión dura @Duracion() en este navegador.</p>
-        @if (_carritoNuevo)
+        @if (_nuevaAtencion)
         {
-            <p class="aviso" role="status">Cambiaste de local o de mesa: empezamos un carrito nuevo.</p>
+            <p class="aviso" role="status">🆕 Empezó una nueva atención en esta mesa. Tu carrito, tus pedidos y cualquier envío de la atención anterior no se mezclan con esta.</p>
         }
+        else if (_carritoNuevo)
+        {
+            <p class="aviso" role="status">Cambiaste de local, salón o mesa: empezamos un carrito nuevo.</p>
+        }
+        <p class="ds comensales-info">👥 Otras personas de tu mesa pueden escanear este mismo QR y pedir desde su celular. Todos los pedidos van a la misma atención, pero cada uno tiene su propio carrito y solo ve sus pedidos.</p>
         @if (Carrito.PendienteDeValidar(contexto.Clave))
         {
             <div class="aviso bloqueo" role="alert">
@@ -37,7 +42,7 @@ else if (_resultado.Contexto is { } contexto)
         }
         @if (Integracion.MesaSimulada)
         {
-            <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada con datos de prueba. La validación con la API (POST /mesa/validar) aún no está acordada.</p>
+            <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada en modo simulado. En main ya existe POST /api/v1/public/mesa/validar; la integración real con la API queda para la siguiente entrega.</p>
         }
         <a class="btn verde" href="carta">Ver la carta</a>
     </section>
@@ -51,6 +56,7 @@ else
 @code {
     private ResultadoValidacionMesa? _resultado;
     private bool _carritoNuevo;
+    private bool _nuevaAtencion;
 
     [Parameter]
     public string Token { get; set; } = "";
@@ -61,15 +67,19 @@ else
     {
         _resultado = null;
         _carritoNuevo = false;
-        var resultado = await Mesas.ValidarAsync(Token);
+        _nuevaAtencion = false;
+        // Se envía la identidad que este celular ya tenía en esa mesa: si la atención sigue abierta, conserva el mismo comensal.
+        var resultado = await Mesas.ValidarAsync(Token, Mesa.IdentidadPara(Token));
         if (resultado.Contexto is { } contexto)
         {
-            if (Mesa.Contexto?.Clave != contexto.Clave)
+            var anterior = Mesa.Contexto;
+            if (anterior?.Clave != contexto.Clave)
             {
                 Filtro.Reiniciar();
             }
 
-            _carritoNuevo = Carrito.AsignarMesa(contexto.Clave);
+            _nuevaAtencion = anterior is not null && anterior.ClaveMesa == contexto.ClaveMesa && anterior.SesionMesaId != contexto.SesionMesaId;
+            _carritoNuevo = Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
             await Mesa.EstablecerAsync(contexto);
         }
         else

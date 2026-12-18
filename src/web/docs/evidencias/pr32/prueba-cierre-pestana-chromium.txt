@@ -1,0 +1,16 @@
+=== PRUEBA REAL EN CHROMIUM: CIERRE DE PESTAÑA (page.close) + REAPERTURA ===
+Fecha/hora (America/Lima): 17/12/2026, 5:16:49 p. m.
+[TAB 1 antes de cerrar] sessionStorage keys: ["sisweb.mesa","sisweb.envio-pendiente:5ede0000000040008000000000000001:5a100000000140008000000000000001:0e5a0001000040008000000000000006:5e510000000140008000000000000006:e3eadbd5e9434e208a8cba2b2bb80c84","sisweb.identidades","sisweb.demo.servidor-pedidos","sisweb.carrito","sisweb.envios-pendientes","sisweb.demo.sesiones-mesa"]
+[TAB 1 antes de cerrar] localStorage dump: {"sisweb.recuperacion.identidades":"{\"h:C8ED8140FA881F62\":{\"SesionMesaId\":\"5e510000-0001-4000-8000-000000000006\",\"SesionComensalId\":\"e3eadbd5-e943-4e20-8a8c-ba2b2bb80c84\",\"VenceUtc\":\"2026-12-18T00:16:50.116+00:00\"}}","sisweb.recuperacion.envios":"[{\"ClaveIdempotencia\":\"b7390a13-ca5e-4358-b04d-d89abe27df19\",\"ClaveComensal\":\"5ede0000000040008000000000000001:5a100000000140008000000000000001:0e5a0001000040008000000000000006:5e510000000140008000000000000006:e3eadbd5e9434e208a8cba2b2bb80c84\",\"Sede\":\"Sede Centro\",\"Salon\":\"Sal\\u00F3n principal\",\"MesaNumero\":6,\"CreadoUtc\":\"2026-12-17T22:16:53.104+00:00\",\"VenceUtc\":\"2026-12-18T00:16:50.116+00:00\",\"ClaveMesa\":\"5ede0000000040008000000000000001:5a100000000140008000000000000001:0e5a0001000040008000000000000006\"}]"}
+[CHECK seguridad localStorage] contiene token/plato/credencial?: false
+[TAB 1] page.close() ejecutado (sessionStorage borrado por el navegador).
+[TAB 2 tras reabrir] sessionStorage keys tras cargar mesa: ["sisweb.mesa","sisweb.identidades","sisweb.carrito","sisweb.demo.sesiones-mesa"]
+[TAB 2 tras reabrir] localStorage keys sobrevivientes: ["sisweb.recuperacion.identidades","sisweb.recuperacion.envios"]
+[TAB 2 Mis pedidos] aviso con mesa/hora/ref visible?: true
+[TAB 2 Mis pedidos] pedido simulado perdido por cierre de sessionStorage (esperado en modo simulado)?: true
+[TAB 2 Revisión] botón 'Confirmar y enviar' deshabilitado antes de confirmar?: true
+[CAJA cierra atención] localStorage tras cerrar atención: {"sisweb.recuperacion.identidades":"{\"h:C8ED8140FA881F62\":{\"SesionMesaId\":\"e18dab4a-6e4c-4006-a2db-cfbcabe6cd11\",\"SesionComensalId\":\"7a4f5be9-c0dc-4f72-8ad9-c92d6cd56ae8\",\"VenceUtc\":\"2026-12-18T00:17:00.833+00:00\"}}"}
+[TAB 3 nueva atención] heredó aviso previo?: false
+[TAB 3 nueva atención] heredó algún pedido previo?: false
+[ERRORES CONSOLA/PAGINA]: 0 (0 errores)
+=== RESULTADO: OK ===
