@@ -26,6 +26,18 @@ public enum MotivoBloqueo
 
     /// <summary>El medio de pago elegido no está habilitado (p. ej. en línea sin pasarela).</summary>
     MedioPagoNoHabilitado,
+
+    /// <summary>Entrega 2: cambió el precio de algún plato y la persona todavía no aceptó el nuevo.</summary>
+    CambiosDePrecioSinConfirmar,
+
+    /// <summary>Entrega 2: hay un envío sin respuesta. Hay que resolverlo (reintentar) antes de iniciar otro.</summary>
+    EnvioEnVerificacion,
+
+    /// <summary>Revisión PR #32: el navegador no puede conservar la clave de reintento; enviar sin respaldo podría duplicar.</summary>
+    AlmacenNoDisponible,
+
+    /// <summary>Revisión PR #32: cambió la mesa, la atención o el comensal mientras se preparaba o verificaba el envío.</summary>
+    ContextoCambiado,
 }
 
 /// <summary>
@@ -79,6 +91,26 @@ public static class ReglasConfirmacion
         return MediosPago.EstaHabilitado(carrito.MedioPago) ? MotivoBloqueo.Ninguno : MotivoBloqueo.MedioPagoNoHabilitado;
     }
 
+    /// <summary>
+    /// Reglas de la revisión final antes de enviar (entrega 2): las de <see cref="Evaluar"/> y, además, que no haya un
+    /// envío por verificar y que la persona haya aceptado los precios que cambiaron.
+    /// </summary>
+    public static MotivoBloqueo EvaluarEnvio(CarritoState carrito, MesaState mesa, RevalidacionCartaState carta, EnvioPedidoState envio)
+    {
+        if (envio.Pendiente is not null)
+        {
+            return MotivoBloqueo.EnvioEnVerificacion;
+        }
+
+        var motivo = Evaluar(carrito, mesa, carta);
+        if (motivo != MotivoBloqueo.Ninguno)
+        {
+            return motivo;
+        }
+
+        return carrito.TieneCambiosDePrecio ? MotivoBloqueo.CambiosDePrecioSinConfirmar : MotivoBloqueo.Ninguno;
+    }
+
     /// <summary>Confirma la demo solo si no hay ningún bloqueo. Si lo hay, el carrito queda intacto.</summary>
     public static PedidoDemo? ConfirmarDemo(CarritoState carrito, MesaState mesa, RevalidacionCartaState carta)
         => Evaluar(carrito, mesa, carta) == MotivoBloqueo.Ninguno ? carrito.ConfirmarDemo(mesa.Contexto?.Numero) : null;
@@ -92,8 +124,12 @@ public static class ReglasConfirmacion
         MotivoBloqueo.CartaSinRevalidar => "Revisando la carta y los precios…",
         MotivoBloqueo.SinConexion => "No pudimos revisar la carta por un problema de conexión. Tu carrito se conserva; reintenta para poder confirmar.",
         MotivoBloqueo.RestauranteNoDisponible => "El restaurante no está recibiendo pedidos en este momento. Tu carrito se conserva.",
-        MotivoBloqueo.ProductosNoDisponibles => "Quita los productos que ya no están disponibles para confirmar.",
+        MotivoBloqueo.ProductosNoDisponibles => "Algún plato de tu pedido ya no está disponible. Retíralo (el resto de tu pedido se conserva) o elige otro plato de la carta.",
         MotivoBloqueo.MedioPagoNoHabilitado => "Elige un medio de pago disponible.",
+        MotivoBloqueo.CambiosDePrecioSinConfirmar => "Cambió el precio de algún plato. Revisa el precio anterior y el nuevo y acéptalos para confirmar.",
+        MotivoBloqueo.EnvioEnVerificacion => EnvioPedidoState.MensajeVerificando,
+        MotivoBloqueo.AlmacenNoDisponible => EnvioPedidoState.MensajeSinRespaldo,
+        MotivoBloqueo.ContextoCambiado => EnvioPedidoState.MensajeOtraAtencion,
         _ => "",
     };
 }

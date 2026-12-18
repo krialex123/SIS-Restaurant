@@ -1,0 +1,133 @@
+@page "/pedidos"
+@inherits ComponenteSuscrito
+@inject ToastState Toast
+
+<PageTitle>Mis pedidos · SIS-Restaurant</PageTitle>
+
+@if (Mesa.Contexto is not { } mesa)
+{
+    <SinMesa />
+}
+else
+{
+    var propios = Envio.PedidosDe(mesa.Clave);
+    <div class="pagina-simple">
+        <a class="volver" href="carta">← Volver a la carta</a>
+        <h1>Mis pedidos 📋</h1>
+        <p class="help">@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2") · atención #@ContextoMesa.Corto(mesa.SesionMesaId). Solo ves tus pedidos de esta atención: los de otras personas de la mesa y los de atenciones anteriores no se muestran.</p>
+
+        @if (Envio.Pendiente is not null)
+        {
+            <div class="aviso bloqueo verificando" role="status"><b>⏳ Estamos verificando tu pedido</b><p>Hay un envío sin respuesta. No lo vuelvas a pedir: se reintenta con la misma referencia.</p><div class="bloqueo-acciones"><a class="btn sec" href="revision">Ver y reintentar</a></div></div>
+        }
+
+        @if (Envio.AvisoTrasCierre is { } trasCierre)
+        {
+            <div class="aviso otra-atencion" role="status">
+                <b>🔄 Tu pedido anterior pudo haberse registrado</b>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo abajo en «Mis pedidos» o con caja usando esa referencia para evitar duplicados.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo confirmé con caja / Mis pedidos</button></div>
+            </div>
+        }
+
+        @foreach (var otro in Envio.PendientesDeOtrasAtenciones)
+        {
+            <div class="aviso otra-atencion" role="note">
+                <b>🗂️ Envío pendiente de otra mesa o atención</b>
+                <p>@otro.Contexto.Sede · @otro.Contexto.Salon · Mesa @otro.Contexto.Numero.ToString("D2") · atención #@ContextoMesa.Corto(otro.Contexto.SesionMesaId) · referencia <code>@otro.ClaveIdempotencia[..8]</code>. @EnvioPedidoState.MensajeOtraAtencion</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="() => VerificarOtroAsync(otro)">Verificar ese envío (no crea otro pedido)</button></div>
+            </div>
+        }
+
+        @if (_estado == EstadoConsulta.SesionInvalida)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>🔒 Necesitas volver a escanear el QR</b>
+                <p>@(_mensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
+                <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+            </div>
+        }
+        else if (_lista is { Count: > 0 } lista)
+        {
+            var pendiente = lista.Where(p => p.PendienteDePago).Sum(p => p.Total);
+            var pagado = lista.Where(p => p.EstadoPago == EstadoPago.Pagado).Sum(p => p.Total);
+            <div class="resumen cuenta-atencion" aria-label="Tu cuenta en esta atención">
+                <div class="resumen-fila"><span>Pendiente de pago</span><b class="num">@Moneda.Formato(pendiente)</b></div>
+                <div class="resumen-fila"><span>Pagado</span><b>@Moneda.Formato(pagado)</b></div>
+                <div class="help">Se paga en caja: individual, en una cuenta agrupada o con la mesa completa. El pago en línea estará disponible más adelante.</div>
+            </div>
+            <div class="lista-pedidos">
+                @foreach (var p in lista)
+                {
+                    <a class="tarjeta-pedido" href="@($"pedido/{p.Id}")">
+                        <span class="cod-chico">@p.Numero</span>
+                        <span>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</span>
+                        <b>@Moneda.Formato(p.Total)</b>
+                        <span class="estado-chip estado-@p.Estado.ToString().ToLowerInvariant()">@TextosPedido.Estado(p.Estado)</span>
+                        <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</span>
+                    </a>
+                }
+            </div>
+        }
+        else if (propios.Count == 0)
+        {
+            <div class="vacio">
+                <div class="vacio-ico" aria-hidden="true">🧾</div>
+                <b>Todavía no enviaste pedidos en esta atención</b>
+                <a class="btn" href="carta">Ver carta</a>
+            </div>
+        }
+        else
+        {
+            @if (_estado == EstadoConsulta.SinConexion)
+            {
+                <p class="help" role="status">📡 Sin conexión: se muestran los pedidos guardados en este navegador.</p>
+            }
+            <div class="lista-pedidos">
+                @foreach (var p in propios)
+                {
+                    <a class="tarjeta-pedido" href="@($"pedido/{p.Id}")">
+                        <span class="cod-chico">@p.Numero</span>
+                        <span>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</span>
+                        <b>@Moneda.Formato(p.Total)</b>
+                        <span class="help">Ver estado →</span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<PedidoDto>? _lista;
+    private EstadoConsulta? _estado;
+    private string? _mensajeSesion;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Envio.InicializarAsync();
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        var r = await Envio.ListarAsync();
+        _estado = r.Estado;
+        _mensajeSesion = r.Mensaje;
+        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida ? null : r.Pedidos;
+    }
+
+    private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();
+
+    private async Task VerificarOtroAsync(EnvioPendiente envio)
+    {
+        var r = await Envio.ReintentarAsync(claveComensal: envio.Contexto.ClaveComensal);
+        Toast.Mostrar(r.Estado switch
+        {
+            EstadoConfirmacion.Enviado => "✅ Ese pedido sí se registró en su atención. No se duplicó.",
+            EstadoConfirmacion.Verificando => "⏳ Seguimos sin respuesta. Inténtalo en un momento.",
+            _ => "ℹ️ " + (string.IsNullOrWhiteSpace(r.Mensaje) ? "Ese envío no se registró." : r.Mensaje),
+        }, esError: r.Estado != EstadoConfirmacion.Enviado);
+        await CargarAsync();
+    }
+}

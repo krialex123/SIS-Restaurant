@@ -1,8 +1,14 @@
-@* Sede, salón y mesa de la sesión actual. *@
+@* Sede, salón y mesa (identidad permanente) y la atención y el comensal (sesión temporal). *@
 <dl class="info-mesa @(Grande ? "grande" : "")" aria-label="Tu mesa">
     <div><dt>Sede</dt><dd>@Contexto.Sede</dd></div>
     <div><dt>Salón</dt><dd>@Contexto.Salon</dd></div>
     <div><dt>Mesa</dt><dd>@Contexto.Numero.ToString("D2")</dd></div>
+    @if (Contexto.SesionMesaId is not null)
+    {
+        <div class="info-sesion" title="Sesión de atención (SesionMesaId) y comensal (SesionComensalId). Códigos cortos solo para identificar; no autorizan nada.">
+            <dt>Atención</dt><dd>#@ContextoMesa.Corto(Contexto.SesionMesaId) · tú: #@ContextoMesa.Corto(Contexto.SesionComensalId)</dd>
+        </div>
+    }
 </dl>
 
 @code {

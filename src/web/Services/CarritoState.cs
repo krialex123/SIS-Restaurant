@@ -40,6 +40,9 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 {
     public const int CantidadMaxima = 20;
     public const int ObservacionMaxima = 140;
+
+    /// <summary>Comentario general del pedido (p. ej. «Traer dos cubiertos»). Mismo límite que la observación.</summary>
+    public const int ComentarioMaximo = 140;
     public const string ClaveCarrito = "sisweb.carrito";
     public const string ClavePedido = "sisweb.pedido";
 
@@ -55,6 +58,14 @@ public sealed class CarritoState(ISesionAlmacen almacen)
 
     public PedidoDemo? UltimoPedido { get; private set; }
 
+    /// <summary>Comentario general para caja. Null si está vacío.</summary>
+    public string? Comentario { get; private set; }
+
+    /// <summary>Líneas cuyo precio cambió desde que la persona lo vio y que todavía no aceptó.</summary>
+    public IReadOnlyList<ItemCarrito> CambiosDePrecio => _items.Where(i => i.CambioPrecio).ToList();
+
+    public bool TieneCambiosDePrecio => _items.Any(i => i.CambioPrecio);
+
     /// <summary>
     /// Mesa dueña del carrito (<see cref="ContextoMesa.Clave"/>: sede + mesa). Null en carritos de la Fase 1 o en un
     /// carrito anterior que el usuario todavía no validó para la mesa actual (ver <see cref="PendienteDeValidar"/>).
@@ -66,6 +77,18 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// el carrito a esa mesa en cuanto queda vacío: un carrito vacío no tiene nada que validar.
     /// </summary>
     public string? MesaAtencion { get; private set; }
+
+    /// <summary>
+    /// Comensal dueño del carrito (<see cref="ContextoMesa.SesionComensalId"/>). Cada celular tiene su propio carrito: si cambia el
+    /// comensal dentro de la misma atención, el carrito anterior no se hereda.
+    /// </summary>
+    public Guid? ComensalId { get; private set; }
+
+    /// <summary>True si la última lectura o escritura del carrito en sessionStorage falló (el carrito sigue en memoria).</summary>
+    public bool PersistenciaFallida { get; private set; }
+
+    /// <summary>Líneas cuyo plato ya no está disponible (agotado, bloqueado u oculto).</summary>
+    public IReadOnlyList<ItemCarrito> NoDisponibles => _items.Where(i => !i.Producto.Disponible).ToList();
 
     public int Unidades => _items.Sum(i => i.Cantidad);
 
@@ -96,7 +119,8 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         _iniciado = true;
         try
         {
-            var json = await almacen.LeerAsync(ClaveCarrito);
+            var (okCarrito, json) = await almacen.IntentarLeerAsync(ClaveCarrito);
+            PersistenciaFallida = !okCarrito;
             if (!string.IsNullOrWhiteSpace(json) && JsonSerializer.Deserialize<CarritoGuardado>(json) is { } guardado)
             {
                 foreach (var linea in guardado.Lineas)
@@ -107,11 +131,14 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                         // Datos guardados alterados a mano: se normaliza al rango válido (no es una acción del usuario).
                         Cantidad = Math.Clamp(linea.Cantidad, 1, CantidadMaxima),
                         Observacion = Normalizar(linea.Observacion),
+                        PrecioAnterior = linea.PrecioAnterior,
                     });
                 }
 
                 MesaClave = guardado.MesaClave;
                 MesaAtencion = guardado.MesaAtencion;
+                ComensalId = guardado.ComensalId;
+                Comentario = Normalizar(guardado.Comentario);
 
                 // Un medio guardado que hoy no está habilitado (p. ej. "online" sin pasarela) no se restaura.
                 if (MediosPago.EstaHabilitado(guardado.MedioPago))
@@ -120,7 +147,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
                 }
             }
 
-            var pedido = await almacen.LeerAsync(ClavePedido);
+            var (_, pedido) = await almacen.IntentarLeerAsync(ClavePedido);
             if (!string.IsNullOrWhiteSpace(pedido))
             {
                 UltimoPedido = JsonSerializer.Deserialize<PedidoDemo>(pedido);
@@ -205,6 +232,22 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         return ResultadoCambio.Cambiado;
     }
 
+    /// <summary>
+    /// Retira SOLO las líneas no disponibles y conserva el resto del carrito; el importe se recalcula al instante.
+    /// Devuelve las líneas retiradas.
+    /// </summary>
+    public IReadOnlyList<ItemCarrito> QuitarNoDisponibles()
+    {
+        var retiradas = NoDisponibles;
+        if (retiradas.Count > 0)
+        {
+            _items.RemoveAll(i => !i.Producto.Disponible);
+            Notificar();
+        }
+
+        return retiradas;
+    }
+
     public void Quitar(ItemCarrito item)
     {
         if (_items.Remove(item))
@@ -216,6 +259,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     public void Vaciar()
     {
         _items.Clear();
+        Comentario = null;
         Notificar();
     }
 
@@ -226,8 +270,31 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     /// <see cref="PendienteDeValidar"/> hasta que el usuario elija usarlo en esta mesa o empezar uno nuevo.
     /// Un carrito sin dueño y vacío se asocia directamente: no hay nada que validar.
     /// </summary>
-    public bool AsignarMesa(string clave)
+    public bool AsignarMesa(string clave) => AsignarMesa(clave, null);
+
+    /// <summary>
+    /// Igual que <see cref="AsignarMesa(string)"/>, pero además aísla el carrito por comensal: en la misma atención, otro
+    /// <paramref name="comensal"/> empieza con un carrito vacío (revisión del PR #32).
+    /// </summary>
+    public bool AsignarMesa(string clave, Guid? comensal)
     {
+        if (MesaClave == clave && comensal is { } nuevo && ComensalId is { } actual && actual != nuevo)
+        {
+            var habiaAlgo = _items.Count > 0 || UltimoPedido is not null;
+            _items.Clear();
+            UltimoPedido = null;
+            Comentario = null;
+            ComensalId = nuevo;
+            MesaAtencion = clave;
+            Notificar();
+            return habiaAlgo;
+        }
+
+        if (comensal is not null && ComensalId != comensal && (MesaClave != clave || ComensalId is null))
+        {
+            ComensalId = comensal;
+        }
+
         if (MesaClave == clave)
         {
             if (MesaAtencion != clave)
@@ -244,6 +311,7 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         {
             _items.Clear();
             UltimoPedido = null;
+            Comentario = null;
             vaciado = true;
         }
 
@@ -314,6 +382,17 @@ public sealed class CarritoState(ISesionAlmacen almacen)
             var nuevo = vigente ?? item.Producto with { Disponible = false };
             if (nuevo != item.Producto)
             {
+                // Entrega 2: el cambio de precio ya no es silencioso. Se recuerda el precio que la persona vio
+                // hasta que acepte el nuevo (si vuelve al precio visto, deja de ser un cambio).
+                if (vigente is not null && nuevo.Precio != item.Producto.Precio)
+                {
+                    item.PrecioAnterior ??= item.Producto.Precio;
+                    if (item.PrecioAnterior == nuevo.Precio)
+                    {
+                        item.PrecioAnterior = null;
+                    }
+                }
+
                 item.Producto = nuevo;
                 cambio = true;
             }
@@ -323,6 +402,86 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         {
             Notificar();
         }
+    }
+
+    /// <summary>La persona revisó y acepta los precios nuevos. Devuelve true si había cambios.</summary>
+    public bool AceptarCambiosDePrecio()
+    {
+        var hubo = false;
+        foreach (var item in _items.Where(i => i.PrecioAnterior is not null))
+        {
+            item.PrecioAnterior = null;
+            hubo = true;
+        }
+
+        if (hubo)
+        {
+            Notificar();
+        }
+
+        return hubo;
+    }
+
+    /// <summary>Fija el comentario general. Más de <see cref="ComentarioMaximo"/> caracteres se rechaza sin cambiarlo.</summary>
+    public bool EstablecerComentario(string? comentario)
+    {
+        var limpio = comentario?.Trim();
+        if (limpio is { Length: > ComentarioMaximo })
+        {
+            return false;
+        }
+
+        var nuevo = string.IsNullOrEmpty(limpio) ? null : limpio;
+        if (nuevo != Comentario)
+        {
+            Comentario = nuevo;
+            Notificar();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Contenido enviable del carrito (producto, cantidad, observación). Sirve para saber si el carrito cambió
+    /// mientras se verificaba un envío.
+    /// </summary>
+    public IReadOnlyList<LineaSolicitudPedido> LineasParaEnviar()
+        => _items.Select(i => new LineaSolicitudPedido(i.Producto.Id, i.Cantidad, i.Observacion)).ToList();
+
+    /// <summary>El servidor registró el pedido: se vacía el carrito y el comentario.</summary>
+    public void VaciarTrasEnvio()
+    {
+        _items.Clear();
+        Comentario = null;
+        Notificar();
+    }
+
+    /// <summary>
+    /// «Volver a pedir» o «Editar una copia»: agrega las líneas de un pedido anterior con los datos de la carta vigente.
+    /// Nunca envía nada. Se omiten (y se informan) los platos no publicados, agotados o que superarían el máximo por
+    /// línea: esas líneas no se recortan.
+    /// </summary>
+    public ResultadoCopia CopiarLineas(IEnumerable<LineaPedidoDto> lineas, CartaDto carta)
+    {
+        var agregadas = 0;
+        var omitidas = new List<string>();
+        foreach (var linea in lineas)
+        {
+            var producto = carta.Productos.FirstOrDefault(p => p.Id == linea.ProductoId && p.Publicado);
+            var resultado = producto is null ? ResultadoAgregar.NoDisponible : Agregar(producto, linea.Cantidad, linea.Observacion);
+            if (resultado == ResultadoAgregar.Agregado)
+            {
+                agregadas++;
+            }
+            else
+            {
+                omitidas.Add(resultado == ResultadoAgregar.CantidadMaximaSuperada
+                    ? $"{linea.Nombre}: superaría {CantidadMaxima} unidades por línea"
+                    : $"{linea.Nombre}: ya no está disponible");
+            }
+        }
+
+        return new ResultadoCopia(agregadas, omitidas);
     }
 
     /// <summary>Confirmación SIMULADA: arma el resumen local y vacía el carrito. No hay llamadas de red.</summary>
@@ -356,20 +515,19 @@ public sealed class CarritoState(ISesionAlmacen almacen)
     public async Task GuardarAsync()
     {
         var guardado = new CarritoGuardado(
-            _items.Select(i => new LineaGuardada(i.Producto, i.Cantidad, i.Observacion)).ToList(),
+            _items.Select(i => new LineaGuardada(i.Producto, i.Cantidad, i.Observacion, i.PrecioAnterior)).ToList(),
             MedioPago,
             MesaClave,
-            MesaAtencion);
-        await almacen.GuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
+            MesaAtencion,
+            Comentario,
+            ComensalId);
 
-        if (UltimoPedido is null)
-        {
-            await almacen.EliminarAsync(ClavePedido);
-        }
-        else
-        {
-            await almacen.GuardarAsync(ClavePedido, JsonSerializer.Serialize(UltimoPedido));
-        }
+        // Si el navegador no deja guardar, el carrito sigue en memoria y se informa con PersistenciaFallida (no se lanza).
+        var ok = await almacen.IntentarGuardarAsync(ClaveCarrito, JsonSerializer.Serialize(guardado));
+        ok &= UltimoPedido is null
+            ? await almacen.IntentarEliminarAsync(ClavePedido)
+            : await almacen.IntentarGuardarAsync(ClavePedido, JsonSerializer.Serialize(UltimoPedido));
+        PersistenciaFallida = !ok;
     }
 
     private int _ultimoNumero;
@@ -409,7 +567,11 @@ public sealed class CarritoState(ISesionAlmacen almacen)
         return limpia.Length > ObservacionMaxima ? limpia[..ObservacionMaxima] : limpia;
     }
 
-    private sealed record LineaGuardada(ProductoDto Producto, int Cantidad, string? Observacion);
+    private sealed record LineaGuardada(ProductoDto Producto, int Cantidad, string? Observacion, decimal? PrecioAnterior = null);
 
-    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null, string? MesaAtencion = null);
+    private sealed record CarritoGuardado(List<LineaGuardada> Lineas, string MedioPago, string? MesaClave = null, string? MesaAtencion = null,
+        string? Comentario = null, Guid? ComensalId = null);
 }
+
+/// <summary>Resultado de copiar un pedido anterior al carrito.</summary>
+public sealed record ResultadoCopia(int Agregadas, IReadOnlyList<string> Omitidas);

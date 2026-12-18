@@ -48,7 +48,53 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
     /// Consulta la carta de la sede y, si sale bien, sincroniza el carrito. Devuelve true si quedó vigente.
     /// Si llega una respuesta de una consulta anterior (por ejemplo, tras cambiar de sede) se ignora.
     /// </summary>
-    public async Task<bool> RevalidarAsync(Guid sucursalId, CancellationToken ct = default)
+    public Task<bool> RevalidarAsync(Guid sucursalId, CancellationToken ct = default)
+        => RevalidarAsync(sucursalId, sinCache: false, ct);
+
+    /// <summary>Igual que <see cref="RevalidarAsync(Guid, CancellationToken)"/>, pero sin caché: se usa antes de enviar.</summary>
+    public Task<bool> RevalidarAntesDeEnviarAsync(Guid sucursalId, CancellationToken ct = default)
+        => RevalidarAsync(sucursalId, sinCache: true, ct);
+
+    /// <summary>
+    /// Revalidación silenciosa para la actualización automática de disponibilidad (revisión del PR #32): no pasa por
+    /// «Consultando», no borra la carta mostrada y, si falla, no cambia nada (la revalidación previa al envío lo detectará).
+    /// Si sale bien, sincroniza el carrito y avisa solo si algo cambió. Devuelve true si la carta se leyó.
+    /// </summary>
+    public async Task<bool> RevalidarEnSegundoPlanAsync(Guid sucursalId, CancellationToken ct = default)
+    {
+        if (Estado == EstadoCarta.Consultando || SucursalId != sucursalId)
+        {
+            return false;
+        }
+
+        var intento = _intento;
+        try
+        {
+            var carta = await catalogo.ObtenerCartaSinCacheAsync(sucursalId, ct);
+            if (intento != _intento || SucursalId != sucursalId || Estado == EstadoCarta.Consultando)
+            {
+                return false;
+            }
+
+            var cambio = Estado != EstadoCarta.Vigente || Carta?.Version != carta.Version || !ReferenceEquals(Carta, carta);
+            Carta = carta;
+            carrito.Sincronizar(carta);
+            Estado = EstadoCarta.Vigente;
+            if (cambio)
+            {
+                OnChange?.Invoke();
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> RevalidarAsync(Guid sucursalId, bool sinCache, CancellationToken ct)
     {
         var intento = ++_intento;
         if (SucursalId != sucursalId)
@@ -62,7 +108,9 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
 
         try
         {
-            var carta = await catalogo.ObtenerCartaAsync(sucursalId, ct);
+            var carta = sinCache
+                ? await catalogo.ObtenerCartaSinCacheAsync(sucursalId, ct)
+                : await catalogo.ObtenerCartaAsync(sucursalId, ct);
             if (intento != _intento)
             {
                 return false;

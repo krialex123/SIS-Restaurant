@@ -1,9 +1,177 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 2 — Tercera revisión técnica del PR #32
+
+Cierra los 4 puntos técnicos de la tercera revisión sobre `39ee678` (manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`).
+
+### 1. Qué se resolvió
+- **Recuperación tras cerrar la pestaña (`page.close()` real en Chromium):** se verificó en navegador real (`/mesa/demo-envio-incierto`). Se documenta honestamente que en modo simulado el servidor vive en `sessionStorage` y se pierde al cerrar la pestaña (con la API real sobre MySQL en `main`, el pedido permanece en el servidor). `localStorage` ahora guarda solo metadatos no sensibles con vencimiento y **sin el token del QR en claro** (clave con hash SHA-256). El aviso (`AvisoTrasCierre`) y el bloqueo de reenvío solo se muestran cuando la referencia vigente coincide exactamente con la misma **mesa, atención y comensal** (`ClaveComensal`): si no se puede verificar la identidad al reabrir, no se atribuye ni bloquea solo por mesa (evitando fugas entre comensales en dispositivos compartidos). `DescartarAvisoTrasCierreAsync()` elimina únicamente la referencia del comensal actual y `LimpiarReferenciasDeMesaAsync()` queda separada para el cierre de atención en caja.
+- **Errores al guardar en `PedidoServiceSimulado`:** `GuardarAsync()` usa `GuardarVerificadoAsync` y su resultado `bool` se verifica al registrar pedidos, registrar cobros y aplicar cambios de precio. Si falla, se revierte el estado en memoria (pedidos/cobros/contadores/cambios), no se muestra confirmación de éxito y `EnvioPedidoState` conserva la misma `Idempotency-Key` para reintentar sin duplicar.
+- **Documentación alineada con `main` (PR #34 y #35):** actualizados `src/web/README.md`, `src/web/AVANCE.md`, `src/web/docs/CONTRATOS-PR32.md` y comentarios/mensajes desactualizados en `src/web`, con tabla clara de qué ya ofrece la API en `main`, qué sigue simulado y qué queda pendiente.
+- **Evidencias dentro del repositorio:** 12 capturas optimizadas (`<300 KB`, 8 de la revisión anterior + 4 del cierre real de pestaña en `390x844` y `1280x800`) y log de la prueba en Chromium en `src/web/docs/evidencias/pr32/`.
+
+### 2. Verificación (Linux, .NET SDK 10.0.405)
+- `dotnet build POS-CAFETERIA-G.slnx -c Release -p:EnableWindowsTargeting=true`: **0 warnings, 0 errores**.
+- `dotnet test POS-CAFETERIA-G.slnx -c Release -p:EnableWindowsTargeting=true`: **350/350 pruebas aprobadas** (`PosCafeteria.Tests` 109/109, `SisRestaurant.Api.Tests` 18/18, `SisRestaurant.Web.Tests` 223/223).
+- Prueba real en Chromium (`puppeteer-core`): `page.close()` + nueva pestaña, dump de `localStorage` sin credenciales/tokens/platos, bloqueo de reenvío automático, aislamiento de nueva atención y 0 errores de consola.
+
+---
+
+## Fase 2 · Entrega 2 — Segunda revisión técnica del PR #32
+
+**Rama:** `feature/fase-02-web-entrega-2` (actualizada con `git merge origin/main`, integrando los PR #34 y #35 del backend sin conflictos) · **Fecha:** 17/12/2026 (hora de Lima)
+**Alcance:** solo `src/web/**` y `tests/SisRestaurant.Web.Tests/**` (0 archivos fuera de alcance respecto a `origin/main`).
+
+### 1. Qué se resolvió
+| Observación de Alexander | Qué se hizo |
+|---|---|
+| 1. Validación de sesiones en recuperación por idempotencia, consultas y listado | `PedidoServiceSimulado` valida `VerificarSesionAsync` **antes** de devolver un pedido por `Idempotency-Key` y en `ConsultarAsync` / `ListarPropiosAsync`. Si la sesión venció, la atención se cerró o el QR fue revocado, lanza `SesionPedidoInvalidaException` / devuelve `SesionInvalida` sin exponer datos. `MisPedidos` y `PedidoDetalle` muestran un aviso claro con **Volver a escanear el QR** y detienen el polling. |
+| 2. Recarga de página vs. cierre completo del navegador | Se diferenció explícitamente la recarga (`sessionStorage` intacto) del cierre/reapertura (`sessionStorage` vacío). Se incorporó `IAlmacenLocal` (`localStorage`) guardando **solo** referencias mínimas con vencimiento (`VenceUtc`, sin platos, precios, observaciones ni datos personales) para recuperar la identidad del comensal y sus pedidos desde el servidor y avisar si quedó un envío en vuelo sin generar duplicados. |
+| 3. Cierre del día operativo configurable por sucursal | Se eliminó el `04:00` fijo de la lógica de negocio (`BloqueosProductoDemo`). `ConfiguracionDiaOperativo` permite configurar zona horaria y hora de cierre por sucursal (desde `appsettings.json` y en `/demo`), soportando cierres antes y después de medianoche. `HastaFinDelDia` rehabilita automáticamente; `HastaHabilitacionManual` permanece bloqueado hasta retiro manual. |
+| 4. Consistencia con `main` (PR #34 y #35) | Se integró `origin/main` (`344effa`) con merge limpio y se auditó `MesaEndpoints.cs`, `PedidoEndpoints.cs`, `001_central.sql` y `002_pedidos.sql`. El detalle de compatibilidad, diferencias (`salonId`, flujo en 2 pasos, `Cancelado`/`Finalizado`, `POST /carta/mesa`, CORS) y endpoints pendientes (`GET /pedidos`, `/disponibilidad`, bloqueos/cobros POS) quedó en `docs/CONTRATOS-PR32.md`. |
+
+### 2. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 18 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **216 correctas**, 0 fallidas (196 anteriores + 20 nuevos casos en `RevisionPr32SegundaRevisionTests`) |
+
+---
+
+## Fase 2 · Entrega 2 — Correcciones de la revisión técnica del PR #32
+
+**Rama:** `feature/fase-02-web-entrega-2` (la misma del PR #32), commits nuevos encima de `efb2de2` sin reescribir nada · **Fecha:** 17/12/2026 (hora de Lima)
+**Estado:** preparada en local; se publica con `git push` a la misma rama para que el PR #32 se actualice. Sin PR nuevo y sin merge.
+**Alcance:** solo `src/web` y `tests/SisRestaurant.Web.Tests`. No se tocaron dominio, infraestructura, presentación, API, migraciones ni contratos compartidos.
+
+Commits: `2c16cfc` feat(web): correcciones de sesiones, aislamiento, idempotencia, bloqueos y modalidades de pago · `8f5f7b5` test(web): pruebas completas de los 25 escenarios de la revisión técnica · docs(web): este documento, `README.md` y `docs/CONTRATOS-PR32.md`.
+
+### 1. Qué se corrigió
+| Observación de Alexander | Qué se hizo |
+|---|---|
+| Identidad de la mesa vs. sesión de atención | `ContextoMesa` separa `ClaveMesa` (sede + salón + mesa), `Clave` (+ `SesionMesaId`) y `ClaveComensal` (+ `SesionComensalId`). `MesaServiceSimulado` mantiene **una atención abierta por mesa** y registra a cada comensal; se puede cerrar la atención (caja), revocar/reactivar el QR y vencer la sesión. Mesa 5 del Salón principal, de la Terraza (`demo-terraza-m05`) y de la Sede Norte son mesas distintas. |
+| Comensales, carritos y pedidos propios | Un carrito por comensal (`CarritoState.ComensalId`). `IPedidoService.ListarPropiosAsync` y `ObtenerAsync` solo devuelven pedidos de la misma sede, mesa, atención y comensal. Varias rondas por comensal. Una atención nueva no hereda carrito, historial ni envíos pendientes. |
+| Sesión vigente | El servidor simulado comprueba que la atención sea la vigente de la mesa y que el comensal esté registrado (`VerificarSesionAsync`); si no, rechaza con mensaje claro (QR revocado, sesión vencida, atención cerrada) y **Volver a escanear**. |
+| Reintentos al cambiar de contexto | Pendientes guardados por contexto completo (`sisweb.envio-pendiente:{ClaveComensal}` + índice). Solo se reintenta solo el de la atención y comensal actuales; los demás se muestran aparte en Mis pedidos y se verifican a pedido, sin crear otro pedido. La clave antigua de la entrega 2 se migra. |
+| Errores de `sessionStorage` | `AlmacenSeguro` captura los errores de JS interop (modo privado, cuota, bloqueado): la app sigue y avisa con un banner. Si la clave de reintento no se puede guardar **y releer**, no se envía (`SinRespaldo`) y el carrito se conserva. |
+| Misma clave y borrado del pendiente | Se reutiliza la misma `Idempotency-Key` mientras el resultado sea incierto; el pendiente se borra solo después de guardar y comprobar el pedido registrado. |
+| Autorización al recuperar | Recuperar por clave exige la misma sesión de mesa y comensal (si no, `NoAutorizado` sin datos). |
+| Doble clic | Bloqueo tomado antes de cualquier espera + botón deshabilitado. |
+| Pendiente de verificación | Aviso «Estamos verificando tu pedido» con referencia, también tras recargar o perder la conexión; reintento automático solo en el mismo contexto. |
+| Bloqueos por sede | `BloqueosProductoDemo`: temporal, hasta fin del día operativo (04:00 de Lima), hasta habilitación manual y oculto en la carta. Agotado con etiqueta y sin botón de agregar; oculto no aparece. |
+| Actualización sin recargar | `MonitorDisponibilidad` (aviso del simulador + consulta cada 20 s con la pestaña visible, `IAsyncDisposable`); detecta platos del carrito que dejan de estar disponibles y avisa con un toast. |
+| Retirar solo los afectados | Botón por plato y **Retirar solo los no disponibles**; el resto se conserva y el total se recalcula. Se revalida antes de confirmar. |
+| Motivo interno | Nunca llega al cliente: mensaje fijo *«Este plato ya no está disponible. Lo sentimos, [nombre] se ha agotado por hoy…»*. |
+| Pedidos aceptados | Un bloqueo no cambia pedidos ya aceptados (prueba dedicada). |
+| Alternativas | Hasta 3 platos disponibles de la misma categoría, con el precio más parecido, en el carrito, la revisión y el detalle. |
+| Modalidades de pago | `ModalidadPago`: Individual, Agrupado, MesaCompleta y Online (deshabilitado). Caja simulada en `/demo`: entregado con pago pendiente, pagado individual, agrupado o mesa completa, nuevas rondas tras pagar y segundo cobro rechazado (`YaCobrado`). El pago ya no avanza solo con el tiempo. |
+| «c/u» suelto en el cambio de precio | La línea dice *Precio por unidad: S/ 16.50 → S/ 18.50* y no se corta (carrito y revisión). |
+
+### 2. Qué sigue simulado
+| Parte | Simulación |
+|---|---|
+| Atenciones y comensales (`POST /mesa/validar`) | `MesaServiceSimulado` en `sessionStorage`. Confía en los identificadores que manda el navegador: el piloto real necesita un comensal firmado por la API. |
+| Pedidos, estados y cobros | `PedidoServiceSimulado`. Los estados del pedido avanzan por tiempo; el cobro lo registra el simulador del local. Nada llega al POS. |
+| Bloqueos de productos | `BloqueosProductoDemo` + `/demo`. |
+| Notificación de disponibilidad | Aviso en memoria + consulta periódica; sin SignalR/SSE. |
+
+Contratos propuestos: `docs/CONTRATOS-PR32.md`. Respuesta a las 12 preguntas: comentario del PR #32.
+
+### 3. Necesita acuerdo
+1. Con Alexander: endpoints de mesa, pedidos, disponibilidad y cobros; firma del comensal; tablas de atención, comensal, bloqueos, cobros y clave de idempotencia; si un bloqueo sube `VersionCarta`.
+2. Con César: cerrar la atención, bloquear/habilitar platos, registrar cobros por modalidad y aceptar/rechazar pedidos desde el POS.
+3. Con el equipo: hora de cierre del día operativo por sede (la web propone 04:00).
+
+### 4. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 16 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **196 correctas**, 0 fallidas (158 anteriores + 38 nuevas en `RevisionPr32Tests.cs`, con los 25 escenarios) |
+| Recorrido en Chrome headless (390×844 y 1280×800) sobre la web publicada | 76 comprobaciones correctas, 0 problemas: comensal y atención, bloqueos agotado/oculto sin recargar, aviso amable y alternativas, retirar solo el afectado, cambio de precio sin «c/u», almacenamiento bloqueado sin envío, pendiente de otra atención sin reintento, nueva atención, dos comensales, cobro individual y de mesa completa, segundo cobro rechazado, QR revocado, sin scroll horizontal, sin errores de consola |
+
+**No verificado:** Windows, Edge, Firefox, Safari ni un celular real; integración con la API real y el POS.
+
+---
+
+## Fase 2 · Entrega 2 — Pedidos (carrito, revisión de precios, envío y consulta)
+
+**Rama:** `feature/fase-02-web-entrega-2`, creada desde `main` de `krialex123/SIS-Restaurant` en `8f9f89b` (fusión del PR #31) · **Fecha:** 15/12/2026 (hora de Lima)
+**Estado:** preparada en local; se publica con un PR nuevo hacia `main` (sin merge hasta la revisión).
+**Alcance:** solo `src/web` y `tests/SisRestaurant.Web.Tests`. No se tocaron contratos compartidos, migraciones, API, base de datos, POS, Dockerfile ni CI.
+
+### 1. Qué se hizo (pedido de la revisión del PR #31)
+| Pedido de Alexander | Qué se hizo |
+|---|---|
+| Integración con los contratos definitivos de la API | **No hay contratos definitivos publicados.** Se revisó `feature/fase-02-backend` (`835af94`, incluye `8f9f89b`): agrega `CentralDbContext` (lectura de la vista `CartaPublicada` con `VersionCarta` long), `TokenMesa` (hash SHA-256 del token del QR) y scripts MySQL/SQLite, pero **ningún endpoint** de pedidos, sesiones ni validación de mesa, y no existen tablas de sesión, pedido, detalle ni historial. Por eso la web define un puerto `IPedidoService` con un adaptador **simulado** y deja el contrato como **propuesta** en `Models/PedidoDtos.cs`. |
+| Sesiones de mesa y comensal | `ContextoMesa.SesionMesaId` (opcional, para leer contextos de la entrega 1) lo entrega el QR simulado; `SesionComensalId` lo genera el navegador y se guarda en la sesión. Ambos viajan en la solicitud y el servidor simulado solo muestra pedidos de la misma mesa, sesión de mesa y comensal. Un contexto sin sesión de mesa pide volver a escanear. |
+| Confirmación de cambios de precio | La revalidación ya no cambia el precio en silencio: `ItemCarrito.PrecioAnterior` guarda el precio visto (se conserva al recargar). Carrito y revisión muestran *anterior → nuevo*; enviar queda bloqueado (`CambiosDePrecioSinConfirmar`) hasta pulsar **Acepto los precios nuevos**. Si el servidor responde que la carta cambió, no registra nada y la web revalida y vuelve a pedir confirmación sin borrar el resto. |
+| Registro y seguimiento de pedidos | `EnvioPedidoState`: clave de reintento guardada antes de enviar, envío incierto («Estamos verificando tu pedido») con reintento que no duplica, también tras recargar; no se inicia otro envío mientras tanto. `/pedidos` y `/pedido/{id}`: número, hora, importe validado, estado del pedido y del pago separados, seguimiento cada 10 s con la pantalla visible que se detiene al terminar o al salir, rechazo con motivo, **Editar una copia** y **Volver a pedir** (nunca envían solos). |
+| Revalidar la disponibilidad antes de confirmar | Al pulsar **Confirmar y enviar** se vuelve a leer la carta **sin caché** (`ICatalogoService.ObtenerCartaSinCacheAsync`; el adaptador de la API se salta su caché de 30 s). Restaurante no disponible, agotados, sin conexión o precios no aceptados bloquean el envío y conservan el carrito. El servidor simulado vuelve a validar QR, sesión, versión de carta, disponibilidad, cantidades, textos y medio de pago, y recalcula el total. |
+
+Además: comentario general del pedido (140 caracteres, se rechaza si se pasa), revisión final con sede, salón, mesa, detalle, total y pago en caja, y casos de prueba nuevos del QR: `demo-envio-incierto` (mesa 6), `demo-caja-rechaza` (mesa 7) y `demo-cambia-precio` (mesa 8).
+
+**Reglas aprobadas que se mantienen:** máximo 20 por línea sin recortar (también al copiar un pedido: 19 + 5 se rechaza y quedan 19); observación de 140; no confirmar si el restaurante no está disponible; conservar el carrito y bloquear si falla la revalidación; no adoptar en silencio un carrito antiguo de otra mesa; `CartaDto.Version` long; pago en línea deshabilitado (el servidor simulado también lo rechaza); pago en caja.
+
+### 2. Qué sigue simulado
+| Parte | Por qué |
+|---|---|
+| `POST /api/v1/public/pedidos` y `GET /api/v1/public/pedidos/{id}` | No existen. `PedidoServiceSimulado` hace de servidor en el navegador (sessionStorage): no hay pedidos, ventas ni pagos reales y **nada llega al POS**. |
+| Estados del pedido y del pago | Avanzan por tiempo (`PasoEstadoSimuladoSegundos`, 15 s): Enviado → Aceptado → En preparación → Listo → Entregado → pago registrado. En la mesa 7 caja rechaza. No los cambia ninguna caja real. |
+| `SesionMesaId` / `SesionComensalId` | Propuesta. En el piloto real los emitiría la API al validar el QR. |
+| Cambios de precio y agotados de la mesa 8 | `AjustesCartaDemo` cambia la carta simulada de la sede (solo con `Modo = Simulado`). |
+| Validación del QR y carta por sede | Igual que en la entrega 1. |
+
+### 3. Contrato propuesto (para acordar con Alexander antes de fijar nombres o códigos)
+```
+POST /api/v1/public/pedidos
+Authorization: (token o sesión validada del QR)
+Idempotency-Key: 3f2c…  (una por confirmación; misma clave + mismo contenido = mismo pedido)
+{ "sesionMesaId": "…", "sesionComensalId": "…", "versionCarta": 7, "medioPago": "caja",
+  "comentario": "Traer dos cubiertos",
+  "lineas": [ { "productoId": "51e46e72-…", "cantidad": 1, "observacion": "Sin cebolla" } ] }
+
+201/200 → { "id", "numero", "sucursalId", "sede", "mesaNumero", "registradoUtc", "moneda", "total",
+            "medioPago", "estado", "estadoPago", "motivoRechazo", "comentario",
+            "lineas": [ { "productoId", "nombre", "cantidad", "precioUnitario", "observacion" } ] }
+409 carta cambiada → { "cambios": [ { "productoId", "nombre", "precioNuevo", "disponible" } ] }
+409 misma clave con otro contenido · 401/403 sesión o QR no válidos · 422 reglas · 423 restaurante cerrado
+
+GET /api/v1/public/pedidos/{id}   (solo pedidos de la misma sesión de mesa y comensal; si no, 404)
+```
+Estados propuestos: pedido `Enviado | Aceptado | EnPreparacion | Listo | Entregado | Rechazado`; pago `PendienteEnCaja | Pagado`. La solicitud **no lleva precios**: el servidor recalcula el total con la carta vigente y guarda el precio histórico por línea.
+
+### 4. Necesita acuerdo con Alexander (no se puede cerrar desde la web)
+1. Nombres de campos, códigos de error y forma de la autorización de `POST /pedidos` y `GET /pedidos/{id}`.
+2. Cómo se abre y cierra la **sesión de mesa** y quién emite la **sesión de comensal** (la web hoy la genera).
+3. Tablas de sesión, pedido, detalle con precio histórico y comentario, historial de estados y clave de reintento (pendientes en la guía).
+4. Si la disponibilidad cambia la `VersionCarta` o solo el indicador `Disponible`; la web soporta ambos.
+5. Vencimiento de un pedido que caja no recibe y qué ve el cliente si el POS está desconectado (la guía propone pausar nuevas solicitudes).
+6. Con César: recepción en el POS (aceptar/rechazar con motivo, recuperar pendientes al reiniciar, buscar por mesa o número, registrar el cobro). La web ya muestra esos estados, pero hoy los simula.
+
+### 5. Verificación (Linux, .NET SDK 10.0.405)
+| Comprobación | Resultado |
+|---|---|
+| `dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental -p:EnableWindowsTargeting=true` | Correcto, **0 advertencias, 0 errores** |
+| `PosCafeteria.Tests` | 109 correctas, 0 fallidas |
+| `SisRestaurant.Api.Tests` | 16 correctas, 0 fallidas |
+| `SisRestaurant.Web.Tests` | **158 correctas**, 0 fallidas (120 de la entrega 1 sin cambios + 38 nuevas en `EntregaDosTests.cs`) |
+| Recorrido en Chrome headless (390×844 y 1280×800) sobre la web publicada | 50 comprobaciones correctas, 0 problemas: revisión final, envío, seguimiento hasta pago registrado, recuperación tras recargar, envío incierto sin duplicar, cambio de precio y agotado, rechazo y copia, pago en línea deshabilitado, sin scroll horizontal, sin errores de consola |
+
+**No verificado:** Windows, Edge, Firefox, Safari ni un celular real; integración con la API real y el POS (no existen los endpoints).
+
+### 6. Siguiente
+Entrega 3 (validación): cuando Alexander publique los contratos, crear `Services/Api/PedidoServiceApi.cs` detrás del mismo `IPedidoService` y activarlo en `AdaptadoresWeb`; probar con César el recorrido de la guía (mesa 5 en dos sedes, aceptar y rechazar, 19 + 5, corte de conexión y reinicio del POS, entregar sin cobrar y cobrar en caja).
+
+---
+
 ## Fase 2 · Entrega 1 — Carta y QR
 
 **Rama:** `feature/fase-02-web`, creada desde `main` de `krialex123/SIS-Restaurant` en `c31f9aa` (fusión del PR #30) · **Fecha:** 15/12/2026 (hora de Lima)
-**Estado:** publicada en el PR #31 (`feature/fase-02-web` → `main`, abierto y sin merge). Las correcciones de la revisión técnica de Alexander se hacen sobre la misma rama (ver sección 6).
+**Estado:** fusionada en `main` con el PR #31 (`8f9f89b`). Las correcciones de la revisión técnica de Alexander se hacen sobre la misma rama (ver sección 6).
 **Alcance:** solo `src/web` y `tests/SisRestaurant.Web.Tests`. No se tocaron contratos compartidos, migraciones, API, POS, Dockerfile ni CI.
 
 ### 1. Qué se hizo

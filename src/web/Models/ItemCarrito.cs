@@ -12,6 +12,15 @@ public sealed class ItemCarrito
 
     public string? Observacion { get; set; }
 
+    /// <summary>
+    /// Precio que la persona vio cuando el de la carta vigente cambió. Null si no hay cambio pendiente de confirmar.
+    /// Se limpia con <see cref="Services.CarritoState.AceptarCambiosDePrecio"/>.
+    /// </summary>
+    public decimal? PrecioAnterior { get; set; }
+
+    /// <summary>El precio cambió desde que la persona lo vio y todavía no aceptó el nuevo.</summary>
+    public bool CambioPrecio => PrecioAnterior is { } anterior && anterior != Producto.Precio;
+
     public string Clave => $"{Producto.Id}|{Observacion}";
 
     public decimal Subtotal => Producto.Precio * Cantidad;
