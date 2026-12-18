@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -98,9 +98,9 @@ public partial class MainWindow : Window
         _servicioRespaldo = respaldo ?? throw new ArgumentNullException(nameof(respaldo));
         _registroCobro = registroCobro ?? throw new ArgumentNullException(nameof(registroCobro));
         InitializeComponent();
-        Closing += (_, args) => { if (_procesandoCobro || _operacionCliente || !IsEnabled) args.Cancel = true; else if (_sesion != null && _saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Solo se recuperarÃ¡n los pedidos guardados. Â¿Salir?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) args.Cancel = true; };
+        Closing += (_, args) => { if (_procesandoCobro || _operacionCliente || !IsEnabled) args.Cancel = true; else if (_sesion != null && _saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Solo se recuperarán los pedidos guardados. ¿Salir?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) args.Cancel = true; };
 
-        // Los servicios SQLite son la Ãºnica fuente de persistencia comercial.
+        // Los servicios SQLite son la única fuente de persistencia comercial.
         InitializeFirstSession();
         FilterProducts();
         HighlightSelectedCategoryButton();
@@ -256,9 +256,9 @@ public partial class MainWindow : Window
         {
             if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
             _sesion = null;
-            TxtLoginError.Text = "No se pudo iniciar sesiÃ³n.";
+            TxtLoginError.Text = "No se pudo iniciar sesión.";
             BorderLoginError.Visibility = Visibility.Visible;
-            MessageBox.Show(ex.Message, "Inicio de sesiÃ³n", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.Message, "Inicio de sesión", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
@@ -271,7 +271,7 @@ public partial class MainWindow : Window
         object sender, RoutedEventArgs e)
     {
         if (_operacionCatalogo || _procesandoLogin || _operacionCliente || _procesandoCobro || _cobroIncierto) return;
-        if (_saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Los cambios que no haya guardado en pedidos se perderÃ¡n. Â¿Cerrar sesiÃ³n?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (_saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Los cambios que no haya guardado en pedidos se perderán. ¿Cerrar sesión?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (_sesion != null) _servicioAutenticacion.CerrarSesion(_sesion.SesionId);
         _sesion = null;
         _allProducts.Clear();
@@ -290,7 +290,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // CATÃLOGO DE PRODUCTOS
+    // CATÁLOGO DE PRODUCTOS
     // =====================================================
 
     private async Task<bool> LoadCatalogAsync()
@@ -304,7 +304,7 @@ public partial class MainWindow : Window
             if (!productos.Exitoso || productos.Valor == null ||
                 !categorias.Exitoso || categorias.Valor == null)
             {
-                MessageBox.Show(productos.Error?.Mensaje ?? categorias.Error?.Mensaje ?? "No se pudo cargar el catÃ¡logo.");
+                MessageBox.Show(productos.Error?.Mensaje ?? categorias.Error?.Mensaje ?? "No se pudo cargar el catálogo.");
                 _allProducts.Clear();
                 FilterProducts();
                 return false;
@@ -328,19 +328,19 @@ public partial class MainWindow : Window
         {
             _allProducts.Clear();
             FilterProducts();
-            MessageBox.Show("Error al consultar el catÃ¡logo: " + ex.Message);
+            MessageBox.Show("Error al consultar el catálogo: " + ex.Message);
             return false;
         }
     }
 
     private static string IconoCategoria(string nombre) => nombre switch
     {
-        "CafÃ©s" => "â˜•",
-        "Bebidas" => "ðŸ¥¤",
-        "Parrillas" => "ðŸ–",
-        "Piqueos" => "ðŸŸ",
-        "Postres" => "ðŸ°",
-        _ => "ðŸ½"
+        "Cafés" => "☕",
+        "Bebidas" => "🥤",
+        "Parrillas" => "🍖",
+        "Piqueos" => "🍟",
+        "Postres" => "🍰",
+        _ => "🍽"
     };
 
     private void ActualizarCategorias(IReadOnlyList<CategoriaCatalogoDto> categorias)
@@ -356,7 +356,7 @@ public partial class MainWindow : Window
             var contenido = new StackPanel();
             contenido.Children.Add(new TextBlock
             {
-                Text = nombre.Length == 0 ? "ðŸ½" : IconoCategoria(nombre),
+                Text = nombre.Length == 0 ? "🍽" : IconoCategoria(nombre),
                 FontSize = 24,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
@@ -379,19 +379,19 @@ public partial class MainWindow : Window
         }
         if (!nombres.Contains(_currentCategory)) _currentCategory = string.Empty;
         CmbNewProdCategory.Items.Clear();
-        CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = "Sin categorÃ­a" });
+        CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = "Sin categoría" });
         foreach (var cat in categorias)
             CmbNewProdCategory.Items.Add(new ComboBoxItem { Content = cat.Nombre, Tag = cat.Id });
         CmbNewProdCategory.SelectedIndex = 0;
         CmbNewProdIcon.IsEnabled = false;
-        CmbNewProdIcon.ToolTip = "El modelo actual no guarda iconos personalizados; se usa el icono de la categorÃ­a.";
+        CmbNewProdIcon.ToolTip = "El modelo actual no guarda iconos personalizados; se usa el icono de la categoría.";
     }
 
     private Customer CreateDefaultCustomer()
     {
         return new Customer
         {
-            FullName = "PÃºblico General",
+            FullName = "Público General",
             Dni = "00000000",
             Phone = "-",
             Address = "Mostrador",
@@ -455,32 +455,32 @@ public partial class MainWindow : Window
         var cust = _activeSession.Customer;
 
         TxtActiveSessionBadge.Text =
-            $"{_activeSession.SessionTitle} â€¢ {cust.FullName}" + (_activeSession.BorradorId is int id ? $" [Pedido #{id}]" : "");
+            $"{_activeSession.SessionTitle} • {cust.FullName}" + (_activeSession.BorradorId is int id ? $" [Pedido #{id}]" : "");
 
         if (_activeSession.IsTakeaway)
         {
             BadgeOrderType.Background = CrearColor("#B91C1C");
-            TxtOrderTypeTag.Text = "ðŸ›µ PARA LLEVAR";
+            TxtOrderTypeTag.Text = "🛵 PARA LLEVAR";
         }
         else
         {
             BadgeOrderType.Background = CrearColor("#DC2626");
-            TxtOrderTypeTag.Text = "â˜• EN LOCAL";
+            TxtOrderTypeTag.Text = "☕ EN LOCAL";
         }
 
         TxtCheckoutCustomerName.Text =
-            $"ðŸ‘¤ {cust.FullName}";
+            $"👤 {cust.FullName}";
 
         TxtCheckoutCustomerDni.Text =
             $"DNI: {cust.Dni}";
 
         TxtCheckoutCustomerDetails.Text =
-            $"ðŸ“ {cust.Address} â€¢ ðŸ“ž {cust.Phone}";
+            $"📍 {cust.Address} • 📞 {cust.Phone}";
 
         if (!string.IsNullOrWhiteSpace(cust.Email))
         {
             TxtCheckoutCustomerEmail.Text =
-                $"âœ‰ï¸ {cust.Email}";
+                $"✉️ {cust.Email}";
 
             TxtCheckoutCustomerEmail.Visibility =
                 Visibility.Visible;
@@ -506,7 +506,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // CATEGORÃAS Y BÃšSQUEDA
+    // CATEGORÍAS Y BÚSQUEDA
     // =====================================================
 
     private void HighlightSelectedCategoryButton()
@@ -514,7 +514,7 @@ public partial class MainWindow : Window
         if (TxtCategoryBanner != null)
         {
             TxtCategoryBanner.Text =
-                $"âœ¨ Carta: {(string.IsNullOrEmpty(_currentCategory) ? "Todos" : _currentCategory)}";
+                $"✨ Carta: {(string.IsNullOrEmpty(_currentCategory) ? "Todos" : _currentCategory)}";
         }
 
         if (PanelCategoriasCatalogo == null) return;
@@ -571,7 +571,7 @@ public partial class MainWindow : Window
         if (sender is Button btn && btn.Tag != null)
         {
             _currentCategory =
-                btn.Tag.ToString() ?? "CafÃ©s";
+                btn.Tag.ToString() ?? "Cafés";
 
             TxtSearch.Text = string.Empty;
 
@@ -615,7 +615,7 @@ public partial class MainWindow : Window
             if (!product.IsActive)
             {
                 MessageBox.Show(
-                    $"El producto '{product.Name}' estÃ¡ INACTIVO.",
+                    $"El producto '{product.Name}' está INACTIVO.",
                     "Producto Inactivo",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -655,7 +655,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // GESTIÃ“N DE PRODUCTOS
+    // GESTIÓN DE PRODUCTOS
     // =====================================================
 
     private async void BtnOpenInventory_Click(object sender, RoutedEventArgs e)
@@ -681,7 +681,7 @@ public partial class MainWindow : Window
     {
         if (!EsAdministrador || _operacionCatalogo)
         {
-            MessageBox.Show("Se requiere una sesiÃ³n de administrador para gestionar productos.");
+            MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
             return;
         }
         TxtNewProdName.Text = string.Empty;
@@ -711,7 +711,7 @@ public partial class MainWindow : Window
         if (!decimal.TryParse(TxtNewProdPrice.Text.Replace(",", "."), NumberStyles.AllowDecimalPoint,
             CultureInfo.InvariantCulture, out decimal precio))
         {
-            MessageBox.Show("Ingrese un precio vÃ¡lido.");
+            MessageBox.Show("Ingrese un precio válido.");
             return;
         }
         int? categoriaId = (CmbNewProdCategory.SelectedItem as ComboBoxItem)?.Tag is int id ? id : null;
@@ -729,9 +729,9 @@ public partial class MainWindow : Window
             ModalAddProductOverlay.Visibility = Visibility.Collapsed;
             _currentCategory = string.Empty;
             if (!await LoadCatalogAsync())
-                MessageBox.Show("El producto se guardÃ³. Vuelva a iniciar sesiÃ³n para actualizar el catÃ¡logo.");
+                MessageBox.Show("El producto se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
         }
-        catch (Exception ex) { MessageBox.Show("No se pudo completar la operaciÃ³n: " + ex.Message); }
+        catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
         finally { _operacionCatalogo = false; }
     }
 
@@ -747,7 +747,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         if (!EsAdministrador || _operacionCatalogo) return;
         if (sender is Button btn && btn.Tag is Product producto && producto.IsActive &&
-            MessageBox.Show($"Â¿Desactivar '{producto.Name}'? Se conservarÃ¡ su historial.",
+            MessageBox.Show($"¿Desactivar '{producto.Name}'? Se conservará su historial.",
                 "Desactivar producto", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             await CambiarEstadoCatalogoAsync(producto, false);
     }
@@ -756,7 +756,7 @@ public partial class MainWindow : Window
     {
         if (_operacionCatalogo || _sesion == null || !EsAdministrador)
         {
-            MessageBox.Show("Se requiere una sesiÃ³n de administrador para gestionar productos.");
+            MessageBox.Show("Se requiere una sesión de administrador para gestionar productos.");
             return;
         }
         _operacionCatalogo = true;
@@ -770,9 +770,9 @@ public partial class MainWindow : Window
                 return;
             }
             if (!await LoadCatalogAsync())
-                MessageBox.Show("El estado se guardÃ³. Vuelva a iniciar sesiÃ³n para actualizar el catÃ¡logo.");
+                MessageBox.Show("El estado se guardó. Vuelva a iniciar sesión para actualizar el catálogo.");
         }
-        catch (Exception ex) { MessageBox.Show("No se pudo completar la operaciÃ³n: " + ex.Message); }
+        catch (Exception ex) { MessageBox.Show("No se pudo completar la operación: " + ex.Message); }
         finally { _operacionCatalogo = false; }
     }
 
@@ -873,7 +873,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // CORRECCIÃ“N: PRECIOS FINALES, DESCUENTOS E IGV INCLUIDO
+    // CORRECCIÓN: PRECIOS FINALES, DESCUENTOS E IGV INCLUIDO
     // =====================================================
 
     private static decimal Moneda(decimal importe)
@@ -897,7 +897,7 @@ public partial class MainWindow : Window
 
         var venta = _activeSession;
 
-        // Los precios del catÃ¡logo ya incluyen IGV.
+        // Los precios del catálogo ya incluyen IGV.
 
         venta.GrossAmount = Moneda(
             venta.Items.Sum(i => i.LineTotal));
@@ -942,7 +942,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // GESTIÃ“N DE CLIENTES
+    // GESTIÓN DE CLIENTES
     // =====================================================
 
     private void BtnAbrirPrototipoMesas_Click(object sender, RoutedEventArgs e)
@@ -968,7 +968,7 @@ public partial class MainWindow : Window
         ResetValidationUI();
 
         TxtClienteNombre.Text =
-            _activeSession.Customer.FullName == "PÃºblico General"
+            _activeSession.Customer.FullName == "Público General"
             ? string.Empty
             : _activeSession.Customer.FullName;
 
@@ -1076,7 +1076,7 @@ public partial class MainWindow : Window
         TextBox invalidControl)
     {
         TxtValidationError.Text =
-            $"âš ï¸ {message}";
+            $"⚠️ {message}";
 
         BorderValidationError.Visibility =
             Visibility.Visible;
@@ -1115,7 +1115,7 @@ public partial class MainWindow : Window
         if (!Regex.IsMatch(dni, @"^\d{8}$"))
         {
             ShowValidationError(
-                "El DNI debe contener exactamente 8 dÃ­gitos.",
+                "El DNI debe contener exactamente 8 dígitos.",
                 TxtClienteDni);
 
             return false;
@@ -1124,7 +1124,7 @@ public partial class MainWindow : Window
         if (telefono.Length > 0 && !Regex.IsMatch(telefono, @"^[0-9]{6,15}$"))
         {
             ShowValidationError(
-                "Ingrese un nÃºmero telefÃ³nico vÃ¡lido.",
+                "Ingrese un número telefónico válido.",
                 TxtClienteTelefono);
 
             return false;
@@ -1147,7 +1147,7 @@ public partial class MainWindow : Window
         if (_sesion is null || _operacionCliente) return;
         string dni = TxtClienteDni.Text.Trim();
         if (!Regex.IsMatch(dni, @"^[0-9]{8}$"))
-        { ShowValidationError("Ingresa un DNI de 8 dÃ­gitos.", TxtClienteDni); return; }
+        { ShowValidationError("Ingresa un DNI de 8 dígitos.", TxtClienteDni); return; }
         _operacionCliente = true;
         ModalClienteOverlay.IsEnabled = false;
         try
@@ -1175,7 +1175,7 @@ public partial class MainWindow : Window
         {
             id = existente.Id;
             if (existente.Nombre != customer.FullName || (existente.Telefono ?? "-") != customer.Phone)
-                if (MessageBox.Show("El DNI ya existe. Â¿Actualizar sus datos?", "Cliente", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return null;
+                if (MessageBox.Show("El DNI ya existe. ¿Actualizar sus datos?", "Cliente", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return null;
         }
         else if (anterior.Error?.Codigo != CodigosErrorPos.NoEncontrado)
         { MessageBox.Show(anterior.Error?.Mensaje ?? "No se pudo consultar el cliente."); return null; }
@@ -1244,7 +1244,7 @@ public partial class MainWindow : Window
             _activeSession.ComprobanteType == "Factura";
 
         TxtTakeawayNombre.Text =
-            _activeSession.Customer.FullName == "PÃºblico General"
+            _activeSession.Customer.FullName == "Público General"
             ? string.Empty
             : _activeSession.Customer.FullName;
 
@@ -1319,23 +1319,23 @@ public partial class MainWindow : Window
         string telefono = TxtTakeawayTelefono.Text.Trim();
 
         if (nombre.Length == 0 && dni.Length == 0 && telefono.Length == 0)
-            return true; // PÃºblico general: ClienteId nulo, no crear un cliente ficticio.
+            return true; // Público general: ClienteId nulo, no crear un cliente ficticio.
 
         if (nombre.Length < 3)
         {
-            MessageBox.Show("Ingrese el nombre del cliente o deje los datos vacÃ­os para pÃºblico general.");
+            MessageBox.Show("Ingrese el nombre del cliente o deje los datos vacíos para público general.");
             TxtTakeawayNombre.Focus();
             return false;
         }
         if (!Regex.IsMatch(dni, @"^\d{8}$") || dni == "00000000")
         {
-            MessageBox.Show("Ingrese un DNI vÃ¡lido para el cliente identificado.");
+            MessageBox.Show("Ingrese un DNI válido para el cliente identificado.");
             TxtTakeawayDni.Focus();
             return false;
         }
         if (telefono.Length > 0 && !Regex.IsMatch(telefono, @"^\d{6,15}$"))
         {
-            MessageBox.Show("Ingrese un telÃ©fono vÃ¡lido o deje ese campo vacÃ­o.");
+            MessageBox.Show("Ingrese un teléfono válido o deje ese campo vacío.");
             TxtTakeawayTelefono.Focus();
             return false;
         }
@@ -1459,7 +1459,7 @@ public partial class MainWindow : Window
     private void UpdateCheckoutSeriePreview()
     {
         if (TxtCheckoutSeriePreview != null)
-            TxtCheckoutSeriePreview.Text = "INT-001: nÃºmero asignado en SQLite al confirmar";
+            TxtCheckoutSeriePreview.Text = "INT-001: número asignado en SQLite al confirmar";
     }
 
     private void BtnOpenCheckoutModal_Click(object sender, RoutedEventArgs e)
@@ -1479,7 +1479,7 @@ public partial class MainWindow : Window
         CmbPaymentMethod.SelectedIndex = 0;
         TxtMontoRecibido.Text = _activeSession.CachedTotal.ToString("F2", CultureInfo.InvariantCulture);
         ComprobanteType_Changed(this, e);
-        TxtCheckoutSeriePreview.Text = "INT-001: nÃºmero asignado en SQLite al confirmar";
+        TxtCheckoutSeriePreview.Text = "INT-001: número asignado en SQLite al confirmar";
         RecalculateVueltoOrTip();
         ModalCheckoutOverlay.Visibility = Visibility.Visible;
     }
@@ -1527,7 +1527,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // MÃ‰TODOS DE PAGO Y PROPINAS
+    // MÉTODOS DE PAGO Y PROPINAS
     // =====================================================
 
     private void CmbPaymentMethod_SelectionChanged(
@@ -1542,7 +1542,7 @@ public partial class MainWindow : Window
         RecalculateVueltoOrTip();
     }
     // =========================================================
-    // VALIDACIÃ“N DE IMPORTES MONETARIOS
+    // VALIDACIÓN DE IMPORTES MONETARIOS
     // =========================================================
 
     private bool TryLeerMontoRecibido(out decimal monto)
@@ -1606,11 +1606,11 @@ public partial class MainWindow : Window
 
         LblVueltoOPropina.Text = esEfectivo
             ? "Vuelto (S/)"
-            : "ValidaciÃ³n de pago";
+            : "Validación de pago";
 
         if (!esEfectivo && !esDigital)
         {
-            TxtVuelto.Text = "Seleccione mÃ©todo de pago";
+            TxtVuelto.Text = "Seleccione método de pago";
             TxtVuelto.Foreground = Brushes.Red;
 
             return;
@@ -1618,7 +1618,7 @@ public partial class MainWindow : Window
 
         if (!TryLeerMontoRecibido(out decimal recibido))
         {
-            TxtVuelto.Text = "Monto invÃ¡lido";
+            TxtVuelto.Text = "Monto inválido";
             TxtVuelto.Foreground = Brushes.Red;
 
             return;
@@ -1675,7 +1675,7 @@ public partial class MainWindow : Window
     private void BtnConsultarReniec_Click(
         object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("La consulta RENIEC no estÃ¡ integrada. Registre los datos verificados desde CLIENTE.");
+        MessageBox.Show("La consulta RENIEC no está integrada. Registre los datos verificados desde CLIENTE.");
     }
 
     // =====================================================
@@ -1685,7 +1685,7 @@ public partial class MainWindow : Window
     private void BtnConsultarSunat_Click(
         object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("La consulta SUNAT no estÃ¡ integrada. La emisiÃ³n fiscal no estÃ¡ disponible.");
+        MessageBox.Show("La consulta SUNAT no está integrada. La emisión fiscal no está disponible.");
     }
 
     // =====================================================
@@ -1704,7 +1704,7 @@ public partial class MainWindow : Window
             (metodo == "Efectivo" ? recibido < total : recibido != total) ||
             (metodo != "Efectivo" && metodo != "Tarjeta" && metodo != "Yape / Plin"))
         { MessageBox.Show("Revise el importe: efectivo suficiente o pago digital exacto."); return; }
-        if (metodo != "Efectivo" && MessageBox.Show($"Â¿VerificÃ³ la recepciÃ³n de S/ {total:F2} por {metodo}?",
+        if (metodo != "Efectivo" && MessageBox.Show($"¿Verificó la recepción de S/ {total:F2} por {metodo}?",
             "Confirmar pago digital", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _procesandoCobro = true;
         IsEnabled = false;
@@ -1717,8 +1717,8 @@ public partial class MainWindow : Window
             var lineas = _activeSession.Items.Select(i => new LineaCobroLocal(i.ProductId, i.Quantity, i.UnitPrice)).ToList();
             var solicitud = new CobroLocalRequest(op, turno.Valor.Id, _activeSession.Customer.ClienteId,
                 _activeSession.IsTakeaway, lineas, total, new DatosCobroRequest(metodo, 0m, 0m, recibido, metodo != "Efectivo"), _activeSession.BorradorId);
-            // Guardar el identificador ANTES de enviar la operaciÃ³n al servicio.
-            // Si se cierra el POS o se pierde la respuesta, no se generarÃ¡ otro cobro.
+            // Guardar el identificador ANTES de enviar la operación al servicio.
+            // Si se cierra el POS o se pierde la respuesta, no se generará otro cobro.
             var pendiente = new OperacionCobroPendiente(op, _sesion.UsuarioId);
             _registroCobro.Guardar(pendiente);
             _operacionPendiente = pendiente;
@@ -1729,7 +1729,7 @@ public partial class MainWindow : Window
             var resultado = await _servicioCobro.ConfirmarCobroLocalAsync(solicitud, _sesion);
             if (!resultado.Exitoso || resultado.Valor is null)
             {
-                TxtEstadoCobroPendiente.Text = (resultado.Error?.Mensaje ?? "No se recibiÃ³ el resultado.") +
+                TxtEstadoCobroPendiente.Text = (resultado.Error?.Mensaje ?? "No se recibió el resultado.") +
                     " Consulte el resultado antes de continuar.";
                 return;
             }
@@ -1744,7 +1744,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                MessageBox.Show("No se enviÃ³ el cobro: " + ex.Message);
+                MessageBox.Show("No se envió el cobro: " + ex.Message);
             }
         }
         finally
@@ -1760,7 +1760,7 @@ public partial class MainWindow : Window
         PanelCobroPendiente.Visibility = _cobroIncierto ? Visibility.Visible : Visibility.Collapsed;
         if (_operacionPendiente is null) return;
         TxtIdCobroPendiente.Text = _operacionPendiente.OperacionId.ToString();
-        TxtEstadoCobroPendiente.Text = "Consulte el resultado de este cobro. No reciba ni registre otro pago mientras estÃ© pendiente.";
+        TxtEstadoCobroPendiente.Text = "Consulte el resultado de este cobro. No reciba ni registre otro pago mientras esté pendiente.";
         BtnConsultarCobroPendiente.Focus();
     }
 
@@ -1796,8 +1796,8 @@ public partial class MainWindow : Window
         {
             TxtEstadoCobroPendiente.Text = r.Error?.Mensaje ?? "Resultado no disponible. Vuelva a consultar.";
             if (permitirLiberar && r.Error?.Codigo == CodigosErrorPos.NoEncontrado &&
-                MessageBox.Show("SQLite no contiene una venta con esta operaciÃ³n. Si se recibiÃ³ dinero o un pago digital, primero compruebe y concilie o devuelva ese pago.\n\nÂ¿Confirma que NO existe ningÃºn pago recibido pendiente de conciliaciÃ³n y desea liberar esta operaciÃ³n sin registrar otra venta?",
-                    "OperaciÃ³n sin registro", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                MessageBox.Show("SQLite no contiene una venta con esta operación. Si se recibió dinero o un pago digital, primero compruebe y concilie o devuelva ese pago.\n\n¿Confirma que NO existe ningún pago recibido pendiente de conciliación y desea liberar esta operación sin registrar otra venta?",
+                    "Operación sin registro", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             {
                 _registroCobro.Eliminar(pendiente);
                 _operacionPendiente = null;
@@ -1810,10 +1810,10 @@ public partial class MainWindow : Window
         var recuperado = r.Valor;
         var v = recuperado.Venta;
         var sb = new StringBuilder();
-        sb.AppendLine("CAFETERÃA DE MAMÃ OLI");
+        sb.AppendLine("CAFETERÍA DE MAMÁ OLI");
         sb.AppendLine("COMPROBANTE INTERNO - SIN VALIDEZ TRIBUTARIA");
         sb.AppendLine(v.SerieNumeroComprobante);
-        sb.AppendLine($"Venta #{v.VentaId} | {recuperado.FechaEmisionUtc.AddHours(-5):dd/MM/yyyy HH:mm:ss} (PerÃº)");
+        sb.AppendLine($"Venta #{v.VentaId} | {recuperado.FechaEmisionUtc.AddHours(-5):dd/MM/yyyy HH:mm:ss} (Perú)");
         sb.AppendLine($"Estado: {recuperado.Estado}");
         sb.AppendLine($"Cliente: {recuperado.ClienteNombre}");
         foreach (var i in recuperado.Lineas)
@@ -1822,14 +1822,14 @@ public partial class MainWindow : Window
         sb.AppendLine($"IGV incluido (informativo 18%): S/ {v.ImpuestoInformativo:F2}");
         sb.AppendLine($"Total: S/ {v.TotalPagado:F2} | {recuperado.MetodoPago}");
         sb.AppendLine($"Recibido: S/ {recuperado.MontoRecibido:F2} | Vuelto: S/ {v.Vuelto:F2}");
-        sb.AppendLine($"OperaciÃ³n: {pendiente.OperacionId}");
+        sb.AppendLine($"Operación: {pendiente.OperacionId}");
         _lastGeneratedSerieCorrelativo = v.SerieNumeroComprobante;
         TxtReceiptTitle.Text = recuperado.Estado == "Anulada" ? "Venta anulada recuperada de SQLite" : "Venta interna registrada en SQLite";
         TxtInvoiceDocumentContent.Text = sb.ToString();
         ModalCheckoutOverlay.Visibility = Visibility.Collapsed;
 
-        // Tras reiniciar, los borradores ya fueron recuperados en el inicio de sesiÃ³n.
-        // No descartar otro carrito distinto al que originÃ³ el cobro.
+        // Tras reiniciar, los borradores ya fueron recuperados en el inicio de sesión.
+        // No descartar otro carrito distinto al que originó el cobro.
         if (_sesionCobroPendiente is not null && ReferenceEquals(_activeSession, _sesionCobroPendiente))
         {
             if (_saleSessions.Count > 1)
@@ -1849,7 +1849,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // IMPRESIÃ“N Y EXPORTACIÃ“N DEL TICKET
+    // IMPRESIÓN Y EXPORTACIÓN DEL TICKET
     // =====================================================
 
     private void BtnPrintOrExportPdf_Click(
@@ -1888,7 +1888,7 @@ public partial class MainWindow : Window
 
                 MessageBox.Show(
                     "Registro guardado correctamente.",
-                    "ExportaciÃ³n Exitosa",
+                    "Exportación Exitosa",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
             }
@@ -1916,7 +1916,7 @@ public partial class MainWindow : Window
     {
         if (_sesion is null || _procesandoCobro) return;
         if (_cobroIncierto) { ActualizarPanelCobroPendiente(); return; }
-        if (MessageBox.Show("Â¿Descartar este pedido pendiente?", "Cancelar pedido", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show("¿Descartar este pedido pendiente?", "Cancelar pedido", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         IsEnabled = false;
         try
         {
@@ -2030,7 +2030,7 @@ public partial class MainWindow : Window
                 Total = v.Consumo,
                 TipAmount = v.Propina,
                 SoldItems = v.Lineas.Select(l => new CartItem { ProductId = l.ProductoId, Name = l.Nombre, Quantity = l.Cantidad, UnitPrice = l.PrecioUnitario }).ToList()
-                // IGV histÃ³rico no persistido: dejar nulo, no inferirlo.
+                // IGV histórico no persistido: dejar nulo, no inferirlo.
             }).ToList();
             _cierresGerencia = r.Valor.Cierres.Select(c => new ShiftCloseRecord
             {
@@ -2046,7 +2046,7 @@ public partial class MainWindow : Window
                 ExpectedDrawer = c.Esperado,
                 Difference = c.Diferencia
             }).ToList();
-            TxtGerenciaSeriesPreview.Text = "AdministraciÃ³n de cuentas";
+            TxtGerenciaSeriesPreview.Text = "Administración de cuentas";
             ModalGerenciaOverlay.Visibility = Visibility.Visible;
         }
         finally { _consultandoGerencia = false; }
@@ -2132,13 +2132,13 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // CONFIGURACIÃ“N DE SERIES
+    // CONFIGURACIÓN DE SERIES
     // =====================================================
 
     private void BtnOpenSeriesConfigFromGerencia_Click(
         object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("La serie interna INT-001 se asigna en SQLite. La emisiÃ³n fiscal no estÃ¡ integrada.");
+        MessageBox.Show("La serie interna INT-001 se asigna en SQLite. La emisión fiscal no está integrada.");
     }
 
     private void BtnCloseSeriesConfigModal_Click(
@@ -2152,7 +2152,7 @@ public partial class MainWindow : Window
         object sender, RoutedEventArgs e)
     {
         ModalSeriesConfigOverlay.Visibility = Visibility.Collapsed;
-        MessageBox.Show("La numeraciÃ³n interna se asigna en SQLite. La emisiÃ³n fiscal no estÃ¡ integrada.");
+        MessageBox.Show("La numeración interna se asigna en SQLite. La emisión fiscal no está integrada.");
     }
 
     // =====================================================
@@ -2240,7 +2240,7 @@ public partial class MainWindow : Window
 
         var titulo = new TextBlock
         {
-            Text = "ðŸ“… FILTRAR REPORTE POR FECHAS",
+            Text = "📅 FILTRAR REPORTE POR FECHAS",
             FontSize = 12,
             FontWeight = FontWeights.Bold,
             Foreground = CrearColor("#B91C1C"),
@@ -2355,7 +2355,7 @@ public partial class MainWindow : Window
                 periodoArchivo;
 
             txtResultado.Text =
-                $"PerÃ­odo: {desdeTexto} - {hastaTexto}" +
+                $"Período: {desdeTexto} - {hastaTexto}" +
                 $"   |   Registros encontrados: {tabla.Items.Count}";
 
             if (tabla.Items.Count > 0)
@@ -2381,7 +2381,7 @@ public partial class MainWindow : Window
                 MessageBox.Show(
                     "La fecha inicial no puede ser mayor " +
                     "que la fecha final.",
-                    "ValidaciÃ³n de Fechas",
+                    "Validación de Fechas",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
 
@@ -2422,7 +2422,7 @@ public partial class MainWindow : Window
             catch (ArgumentOutOfRangeException)
             {
                 MessageBox.Show(
-                    "No se puede avanzar o retroceder mÃ¡s.");
+                    "No se puede avanzar o retroceder más.");
             }
         }
 
@@ -2457,7 +2457,7 @@ public partial class MainWindow : Window
         }
 
         AgregarBoton(
-            "â—€ Anterior",
+            "◀ Anterior",
             () => MoverFecha(-1));
 
         AgregarBoton(
@@ -2470,11 +2470,11 @@ public partial class MainWindow : Window
             });
 
         AgregarBoton(
-            "Siguiente â–¶",
+            "Siguiente ▶",
             () => MoverFecha(1));
 
         AgregarBoton(
-            "7 dÃ­as",
+            "7 días",
             () =>
             {
                 fechaDesde.SelectedDate =
@@ -2512,7 +2512,7 @@ public partial class MainWindow : Window
             });
 
         AgregarBoton(
-            "ðŸ” Filtrar",
+            "🔍 Filtrar",
             AplicarFiltro,
             true);
 
@@ -2521,8 +2521,8 @@ public partial class MainWindow : Window
             e.ThrowException = false;
 
             MessageBox.Show(
-                "Ingrese una fecha inicial vÃ¡lida.",
-                "ValidaciÃ³n de Fecha",
+                "Ingrese una fecha inicial válida.",
+                "Validación de Fecha",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         };
@@ -2532,8 +2532,8 @@ public partial class MainWindow : Window
             e.ThrowException = false;
 
             MessageBox.Show(
-                "Ingrese una fecha final vÃ¡lida.",
-                "ValidaciÃ³n de Fecha",
+                "Ingrese una fecha final válida.",
+                "Validación de Fecha",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         };
@@ -2579,7 +2579,7 @@ public partial class MainWindow : Window
     private void BtnOpenWinRepComprobantes_Click(
         object sender, RoutedEventArgs e)
     {
-        MessageBox.Show("No hay emisiÃ³n fiscal integrada. Consulte Ventas Internas.");
+        MessageBox.Show("No hay emisión fiscal integrada. Consulte Ventas Internas.");
     }
 
     private void ActualizarReporteComprobantes(
@@ -2831,7 +2831,7 @@ public partial class MainWindow : Window
     }
 
     // =====================================================
-    // EXPORTACIÃ“N CON DESGLOSE HISTÃ“RICO DEL IGV
+    // EXPORTACIÓN CON DESGLOSE HISTÓRICO DEL IGV
     // =====================================================
 
     private void ExportSales(
@@ -2849,7 +2849,7 @@ public partial class MainWindow : Window
             "Serie y Correlativo",
             "Documento",
             "Cliente",
-            "MÃ©todo de Pago",
+            "Método de Pago",
             "Importe bruto PEN",
             "Descuento %",
             "Descuento PEN",
@@ -3326,7 +3326,7 @@ public partial class MainWindow : Window
                 "Reporte Excel generado correctamente.\n\n" +
                 $"Registros exportados: {rowNumber - 1}\n\n" +
                 $"Archivo: {dialog.FileName}",
-                "ExportaciÃ³n Exitosa",
+                "Exportación Exitosa",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
@@ -3335,7 +3335,7 @@ public partial class MainWindow : Window
             MessageBox.Show(
                 "No se pudo exportar el reporte.\n\n" +
                 ex.Message,
-                "Error de ExportaciÃ³n",
+                "Error de Exportación",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -3383,7 +3383,7 @@ public class Product
         = string.Empty;
 
     public string Icon { get; set; }
-        = "â˜•";
+        = "☕";
 
     public bool IsActive { get; set; }
         = true;
@@ -3488,7 +3488,7 @@ public class Customer
 }
 
 // =========================================================
-// SESIÃ“N DE VENTA
+// SESIÓN DE VENTA
 // NUEVAS PROPIEDADES PARA IGV Y DESCUENTOS
 // =========================================================
 
@@ -3547,15 +3547,15 @@ public class SaleSession
 
     public string SessionTitle =>
         IsTakeaway
-        ? $"ðŸ›µ Para Llevar #{SessionId}"
-        : $"â˜• Venta #{SessionId}";
+        ? $"🛵 Para Llevar #{SessionId}"
+        : $"☕ Venta #{SessionId}";
 
     public string CustomerSummary =>
         $"{Customer.FullName} (DNI: {Customer.Dni})";
 
     public string ItemsCountText =>
-        $"{Items.Sum(i => i.Quantity)} Ã­tems â€¢ " +
-        $"{ComprobanteType} â€¢ Tel: {Customer.Phone}";
+        $"{Items.Sum(i => i.Quantity)} ítems • " +
+        $"{ComprobanteType} • Tel: {Customer.Phone}";
 
     public string SessionTotalFormatted =>
         $"S/ {CachedTotal:F2}";
@@ -3586,7 +3586,7 @@ public class CompletedSaleRecord
         = "Efectivo";
 
     // Los registros anteriores conservan sus importes.
-    // Null significa que no existe un desglose histÃ³rico.
+    // Null significa que no existe un desglose histórico.
 
     public decimal? GrossAmount { get; set; }
 
@@ -3641,7 +3641,7 @@ public class CashMovementRecord
         = string.Empty;
 
     public string SummaryText =>
-        $"{(IsIngreso ? "ðŸ“¥ Ingreso" : "ðŸ“¤ Egreso")} " +
+        $"{(IsIngreso ? "📥 Ingreso" : "📤 Egreso")} " +
         $"({Timestamp:HH:mm}): {Reason}";
 
     public string AmountFormatted =>
