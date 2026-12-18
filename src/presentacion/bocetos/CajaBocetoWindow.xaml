@@ -1,0 +1,60 @@
+<Window x:Class="CafeDeMamaOliPOS.Bocetos.CajaBocetoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SIS-Restaurant · Previa de Caja y Cuentas Pendientes (Boceto Día 5)"
+        Height="580" Width="920" WindowStartupLocation="CenterOwner" Background="#F8FAFC">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#991B1B" CornerRadius="8" Padding="16" Margin="0,0,0,12">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="Caja · Cuentas por Cobrar (Demo)" Foreground="White" FontSize="20" FontWeight="Bold"/>
+                    <TextBlock Text="Conciliación previa de origen Local / Mesa / QR antes del comprobante"
+                               Foreground="#FEE2E2" FontSize="12"/>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Content="Cerrar" Click="BtnCerrar_Click"
+                        Background="White" Foreground="#991B1B" FontWeight="SemiBold"
+                        Padding="14,6" BorderThickness="0" Cursor="Hand"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="1.2*"/>
+            </Grid.ColumnDefinitions>
+
+            <DataGrid x:Name="GridCuentas" Grid.Column="0" AutoGenerateColumns="False" IsReadOnly="True"
+                      SelectionChanged="GridCuentas_SelectionChanged" Margin="0,0,12,0" Background="White">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Origen" Binding="{Binding Origen}" Width="90"/>
+                    <DataGridTextColumn Header="Referencia" Binding="{Binding Referencia}" Width="140"/>
+                    <DataGridTextColumn Header="Estado Sync" Binding="{Binding EstadoSync}" Width="130"/>
+                    <DataGridTextColumn Header="Total" Binding="{Binding TotalTexto}" Width="*"/>
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <Border Grid.Column="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="Resumen Previo de Cobro" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
+                    <TextBlock x:Name="TxtRef" Text="Selecciona una cuenta" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TxtSubtotal" Text="Subtotal: S/ 0.00" Margin="0,12,0,4"/>
+                    <TextBlock x:Name="TxtIgv" Text="IGV (18%): S/ 0.00" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="TxtTotal" Text="Total: S/ 0.00" FontSize="18" FontWeight="Bold" Foreground="#991B1B" Margin="0,4,0,12"/>
+                    <TextBlock x:Name="TxtAlerta" Text="" Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <Button Content="Simular Conciliación" Click="SimularConciliacion_Click"
+                            Background="#991B1B" Foreground="White" FontWeight="SemiBold" Padding="12,8" BorderThickness="0" Cursor="Hand"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="2" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
+            <TextBlock x:Name="TxtEstado" Text="Solo vista previa · No altera SQLite ni correlativos." Foreground="#334155"/>
+        </Border>
+    </Grid>
+</Window>
