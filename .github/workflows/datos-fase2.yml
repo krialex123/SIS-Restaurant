@@ -16,4 +16,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/entorno-qr"
+          "$RUNNER_TEMP/entorno-qr/bin/python" -m pip install qrcode==8.2
+          "$RUNNER_TEMP/entorno-qr/bin/python" datos/probar_qr.py
       - run: bash datos/verificar.sh
