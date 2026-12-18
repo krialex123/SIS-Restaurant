@@ -945,6 +945,12 @@ public partial class MainWindow : Window
     // GESTIÓN DE CLIENTES
     // =====================================================
 
+    private void BtnAbrirPrototipoMesas_Click(object sender, RoutedEventArgs e)
+    {
+        var ventana = new MesasWindow { Owner = this };
+        ventana.ShowDialog();
+    }
+
     private void BtnCliente_Click(
         object sender, RoutedEventArgs e)
     {
@@ -3715,3 +3721,4 @@ public class ShiftCloseRecord
     public string FinalDrawerFormatted =>
         $"S/ {FinalDrawer:F2}";
 }
+
