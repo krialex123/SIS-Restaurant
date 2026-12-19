@@ -39,6 +39,9 @@ clave = str(uuid.uuid4())
 if fase == "fallo":
     api("pedidos", pedido, token, clave, (500,))
 elif fase == "inicial":
+    api("pedidos", esperado=(401,))
+    api("pedidos", token=qr["token"], esperado=(401,))
+    assert api("pedidos", token=token)[1] == []
     api("pedidos", pedido, qr["token"], clave, (401,))
     api("pedidos", pedido, token, None, (422,))
     for cambio in [dict(medioPago="online"), dict(lineas=[]), dict(lineas=[linea, linea]),
@@ -60,6 +63,12 @@ elif fase == "inicial":
     assert api(ruta, token=token)[1] == resultado
     otro = api("mesa/sesion", qr)[1]["token"]
     api(ruta, token=otro, esperado=(404,))
+    assert api("pedidos", token=token)[1] == [resultado]
+    assert api("pedidos?pagina=1&limite=1", token=token)[1] == [resultado]
+    assert api("pedidos?pagina=2&limite=1", token=token)[1] == []
+    assert api("pedidos?sesionComensalId=" + sesion["sesionComensalId"], token=otro)[1] == []
+    for filtro in ("pagina=0", "limite=0", "limite=101", "pagina=2147483647"):
+        api("pedidos?" + filtro, token=token, esperado=(400,))
     api("pedidos", dict(pedido, comentario="otro"), token, clave, (409,))
 elif fase == "precio":
     assert plato["precio"] == 26 and carta["version"] == 2

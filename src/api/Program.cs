@@ -16,7 +16,20 @@ builder.Services.AddOpenApi();
 // Monitoreo del servicio.
 builder.Services.AddHealthChecks();
 
+var origenes = builder.Configuration.GetSection("Web:Origenes").Get<string[]>()
+    ?? (builder.Environment.IsDevelopment() ? new[] { "http://localhost:5080" } : Array.Empty<string>());
+builder.Services.AddCors(cors => cors.AddPolicy("CartaWeb", politica =>
+{
+    if (origenes.Length > 0 && !origenes.Contains("*"))
+        politica.WithOrigins(origenes)
+            .WithMethods("GET", "POST")
+            .WithHeaders("Content-Type", "Authorization", "Idempotency-Key")
+            .WithExposedHeaders("Location");
+}));
+
 var app = builder.Build();
+app.UseWhen(http => http.Request.Path.StartsWithSegments("/api/v1/public"),
+    rama => rama.UseCors("CartaWeb"));
 var pos = !string.IsNullOrWhiteSpace(central) && app.Configuration.GetValue<bool>("Pos:Habilitado");
 
 app.Use(async (http, siguiente) =>
