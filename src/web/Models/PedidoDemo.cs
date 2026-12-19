@@ -22,10 +22,12 @@ public static class MediosPago
         _ => false,
     };
 
-    public static string Etiqueta(string valor) => valor switch
+    public static string Etiqueta(string valor, bool esSimulado = true) => (valor, esSimulado) switch
     {
-        Online => "Pago en línea (DEMO)",
-        _ => "Pago en caja (DEMO)",
+        (Online, true) => "Pago en línea (DEMO)",
+        (Online, false) => "Pago en línea",
+        (_, true) => "Pago en caja (DEMO)",
+        (_, false) => "Pago en caja",
     };
 }
 

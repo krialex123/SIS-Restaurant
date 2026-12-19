@@ -10,6 +10,7 @@ public static class MensajesQr
         EstadoQr.Revocado => "🚫",
         EstadoQr.Vencido => "⏱️",
         EstadoQr.SinConexion => "📡",
+        EstadoQr.MesaNoHabilitada => "🪑",
         _ => "🔍",
     };
 
@@ -18,6 +19,7 @@ public static class MensajesQr
         EstadoQr.Revocado => "Este QR ya no está activo",
         EstadoQr.Vencido => "Tu sesión de mesa venció",
         EstadoQr.SinConexion => "No pudimos validar la mesa",
+        EstadoQr.MesaNoHabilitada => "Esta mesa todavía no admite pedidos",
         EstadoQr.Valido => "Mesa validada",
         _ => "Código QR no válido",
     };
@@ -27,6 +29,7 @@ public static class MensajesQr
         EstadoQr.Revocado => "El código de esta mesa fue reemplazado. Escanea el QR que está ahora en la mesa o pide ayuda al personal.",
         EstadoQr.Vencido => "Por seguridad, la sesión de la mesa expiró. Vuelve a escanear el QR para seguir.",
         EstadoQr.SinConexion => "Revisa tu conexión a internet e inténtalo otra vez.",
+        EstadoQr.MesaNoHabilitada => "Esta mesa aún no tiene una atención abierta o no está habilitada para pedir. Consulta al personal y vuelve a intentarlo.",
         EstadoQr.Valido => "",
         _ => "No reconocemos este código. Escanéalo de nuevo o pide ayuda al personal.",
     };
@@ -41,8 +44,8 @@ public static class MensajesQr
         _ => "Tu sesión no corresponde a la atención vigente de esta mesa. Vuelve a escanear el QR. Tu pedido no se registró.",
     };
 
-    /// <summary>Solo un fallo de red tiene sentido reintentarlo con el mismo código.</summary>
-    public static bool PermiteReintentar(EstadoQr estado) => estado == EstadoQr.SinConexion;
+    /// <summary>Solo un fallo de red o mesa aún no habilitada tiene sentido reintentarlo con el mismo código.</summary>
+    public static bool PermiteReintentar(EstadoQr estado) => estado is EstadoQr.SinConexion or EstadoQr.MesaNoHabilitada;
 
     public const string EnvioBloqueado = "No se puede enviar ningún pedido hasta validar la mesa.";
 }

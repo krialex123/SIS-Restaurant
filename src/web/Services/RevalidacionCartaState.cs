@@ -17,6 +17,9 @@ public enum EstadoCarta
 
     /// <summary>No se pudo leer la carta (sin conexión, error del servidor o respuesta inválida).</summary>
     SinConexion,
+
+    /// <summary>El QR fue revocado o la sesión ya no es válida: detener consultas y ofrecer reescanear.</summary>
+    SesionInvalida,
 }
 
 /// <summary>
@@ -35,6 +38,9 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
 
     /// <summary>Sede de la última consulta.</summary>
     public Guid? SucursalId { get; private set; }
+
+    /// <summary>Mensaje cuando el QR fue revocado o inválido al consultar la carta.</summary>
+    public string? MensajeSesion { get; private set; }
 
     public event Action? OnChange;
 
@@ -78,6 +84,7 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
 
             var cambio = Estado != EstadoCarta.Vigente || Carta?.Version != carta.Version || !ReferenceEquals(Carta, carta);
             Carta = carta;
+            MensajeSesion = null;
             carrito.Sincronizar(carta);
             Estado = EstadoCarta.Vigente;
             if (cambio)
@@ -86,6 +93,17 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
             }
 
             return true;
+        }
+        catch (SesionPedidoInvalidaException ex)
+        {
+            if (intento == _intento)
+            {
+                MensajeSesion = ex.Message;
+                Estado = EstadoCarta.SesionInvalida;
+                OnChange?.Invoke();
+            }
+
+            return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
                                        || (ex is TaskCanceledException && !ct.IsCancellationRequested))
@@ -117,10 +135,23 @@ public sealed class RevalidacionCartaState(ICatalogoService catalogo, CarritoSta
             }
 
             Carta = carta;
+            MensajeSesion = null;
             carrito.Sincronizar(carta);
             Estado = EstadoCarta.Vigente;
             OnChange?.Invoke();
             return true;
+        }
+        catch (SesionPedidoInvalidaException ex)
+        {
+            if (intento == _intento)
+            {
+                Carta = null;
+                MensajeSesion = ex.Message;
+                Estado = EstadoCarta.SesionInvalida;
+                OnChange?.Invoke();
+            }
+
+            return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
                                        || (ex is TaskCanceledException && !ct.IsCancellationRequested))

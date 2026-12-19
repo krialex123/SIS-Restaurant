@@ -1,0 +1,13 @@
+Prueba real en Chromium (Blazor WebAssembly Modo=Api -> HTTP localhost:5205 con CORS)
+Fecha: 2026-12-19T17:29:52.109Z
+Errores de consola: 0
+(sin errores de consola)
+
+Llamadas HTTP registradas contra http://localhost:5205:
+1. POST /api/v1/public/mesa/validar
+2. POST /api/v1/public/mesa/sesion
+3. POST /api/v1/public/carta/mesa
+4. POST /api/v1/public/carta/mesa
+5. POST /api/v1/public/pedidos
+6. GET /api/v1/public/pedidos/e0102fe2-d3fc-424b-bb52-3caa4bdade7a
+7. GET /api/v1/public/pedidos?pagina=1&limite=50

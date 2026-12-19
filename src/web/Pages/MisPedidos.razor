@@ -1,6 +1,7 @@
 @page "/pedidos"
 @inherits ComponenteSuscrito
 @inject ToastState Toast
+@inject EstadoIntegracion Integracion
 
 <PageTitle>Mis pedidos · SIS-Restaurant</PageTitle>
 
@@ -64,7 +65,7 @@ else
                         <span>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</span>
                         <b>@Moneda.Formato(p.Total)</b>
                         <span class="estado-chip estado-@p.Estado.ToString().ToLowerInvariant()">@TextosPedido.Estado(p.Estado)</span>
-                        <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</span>
+                        <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p, Integracion.PedidosSimulados)</span>
                     </a>
                 }
             </div>

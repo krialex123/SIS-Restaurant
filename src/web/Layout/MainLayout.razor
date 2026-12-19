@@ -19,7 +19,7 @@
             {
                 <span class="mesa-chip" title="@mesa.Sede · @mesa.Salon · Mesa @mesa.Numero.ToString("D2")"><span class="mesa-chip-sede">@mesa.Sede ·</span> Mesa @mesa.Numero.ToString("D2") @if (Integracion.MesaSimulada){<span class="demo">DEMO</span>}</span>
             }
-            @if (Mesa.Contexto is { } actual && (Envio.Pendiente is not null || Envio.PedidosDe(actual.Clave).Count > 0))
+            @if (Mesa.Contexto is { } actual && (!Integracion.PedidosSimulados || Envio.Pendiente is not null || Envio.PedidosDe(actual.Clave).Count > 0))
             {
                 <a class="mis-pedidos-enlace" href="pedidos" aria-label="Mis pedidos" title="Mis pedidos">📋</a>
             }
@@ -35,9 +35,13 @@
         {
             <span><strong>Modo simulación:</strong> carta, QR y pedidos de prueba. Los pedidos no llegan a caja y no hay pagos reales. <a class="enlace-simulador" href="demo">Simulador del local</a></span>
         }
+        else if (Integracion.TodoReal)
+        {
+            <span><strong>Conectado a la API:</strong> carta, sesión de mesa y pedidos en tiempo real con caja. El pago se realiza en caja.</span>
+        }
         else
         {
-            <span><strong>Prototipo:</strong> carta leída de la API (solo lectura). QR y pedidos <strong>simulados</strong> (POST /mesa/validar y POST /pedidos pendientes). Los pedidos no llegan a caja y no hay pagos reales.</span>
+            <span><strong>Modo mixto:</strong> parte de la aplicación usa la API y otra parte corre en simulación local.</span>
         }
     </div>
 

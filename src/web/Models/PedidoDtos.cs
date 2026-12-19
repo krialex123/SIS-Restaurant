@@ -2,14 +2,13 @@ using System.Text.Json.Serialization;
 
 namespace SisRestaurant.Web.Models;
 
-// Contratos de pedidos de la web. En main (PR #35) ya existen POST /api/v1/public/pedidos y GET /api/v1/public/pedidos/{id}
-// (ver src/web/docs/CONTRATOS-PR32.md para la auditoría de campos). Siguen pendientes el listado propio de pedidos y los cobros de caja;
-// en esta rama todo corre en PedidoServiceSimulado dentro del navegador.
+// Contratos de pedidos de la web alineados con src/api/Endpoints/PedidoEndpoints.cs:
+// POST /api/v1/public/pedidos, GET /api/v1/public/pedidos/{id} y GET /api/v1/public/pedidos?pagina=1&limite=50.
 
 /// <summary>Línea enviada. El precio NO viaja: el servidor recalcula el total con la carta vigente.</summary>
 public sealed record LineaSolicitudPedido(Guid ProductoId, int Cantidad, string? Observacion);
 
-/// <summary>Cuerpo propuesto para registrar un pedido. La clave de reintento va en la cabecera Idempotency-Key.</summary>
+/// <summary>Cuerpo para registrar un pedido. La clave de reintento va en la cabecera Idempotency-Key (GUID formato D).</summary>
 public sealed record SolicitudPedido(
     Guid SesionMesaId,
     Guid SesionComensalId,
@@ -28,7 +27,9 @@ public enum EstadoPedido
     EnPreparacion,
     Listo,
     Entregado,
+    Finalizado,
     Rechazado,
+    Cancelado,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EstadoPago>))]
@@ -37,12 +38,12 @@ public enum EstadoPago
     /// <summary>Pago en caja todavía no registrado.</summary>
     PendienteEnCaja,
 
-    /// <summary>Caja registró el cobro (en la demo es simulado: no hay pago real).</summary>
+    /// <summary>Caja registró el cobro.</summary>
     Pagado,
 }
 
 /// <summary>
-/// Modalidades de cobro desde el POS (revisión del PR #32). Un pedido se cobra una sola vez, con una sola modalidad.
+/// Modalidades de cobro desde el POS. Un pedido se cobra una sola vez, con una sola modalidad.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ModalidadPago>))]
 public enum ModalidadPago
@@ -66,7 +67,7 @@ public sealed record LineaPedidoDto(Guid ProductoId, string Nombre, int Cantidad
     public decimal Subtotal => PrecioUnitario * Cantidad;
 }
 
-/// <summary>Respuesta propuesta de POST /pedidos y GET /pedidos/{id}. <see cref="Total"/> lo calcula el servidor.</summary>
+/// <summary>Respuesta de POST /pedidos, GET /pedidos/{id} y GET /pedidos. <see cref="Total"/> lo calcula el servidor.</summary>
 /// <param name="ModalidadCobro">Modalidad con la que caja cobró el pedido (null mientras esté pendiente).</param>
 /// <param name="CobroNumero">Comprobante interno del cobro (varios pedidos comparten el mismo en una cuenta agrupada o de mesa).</param>
 /// <param name="PagadoUtc">Momento del cobro.</param>
@@ -89,14 +90,15 @@ public sealed record PedidoDto(
     string? CobroNumero = null,
     DateTimeOffset? PagadoUtc = null)
 {
-    /// <summary>Ya no cambiará: rechazado, o entregado y cobrado. El seguimiento deja de consultar.</summary>
+    /// <summary>Ya no cambiará: rechazado, cancelado, finalizado, o entregado y cobrado. El seguimiento deja de consultar.</summary>
     [JsonIgnore]
-    public bool EsFinal => Estado == EstadoPedido.Rechazado
+    public bool EsFinal => Estado is EstadoPedido.Rechazado or EstadoPedido.Cancelado or EstadoPedido.Finalizado
                            || (Estado == EstadoPedido.Entregado && EstadoPago == EstadoPago.Pagado);
 
-    /// <summary>Se puede cobrar: no fue rechazado y todavía no se pagó.</summary>
+    /// <summary>Se puede cobrar: no fue rechazado ni cancelado y todavía no se pagó.</summary>
     [JsonIgnore]
-    public bool PendienteDePago => Estado != EstadoPedido.Rechazado && EstadoPago == EstadoPago.PendienteEnCaja;
+    public bool PendienteDePago => Estado is not (EstadoPedido.Rechazado or EstadoPedido.Cancelado)
+                                   && EstadoPago == EstadoPago.PendienteEnCaja;
 }
 
 /// <summary>Producto del pedido que cambió en la carta vigente (precio, agotado o ya no publicado).</summary>
@@ -111,13 +113,13 @@ public enum EstadoEnvio
     /// <summary>409: cambió la versión de la carta, un precio o la disponibilidad. Nada se registró.</summary>
     CartaCambiada,
 
-    /// <summary>401/403: QR revocado, sesión vencida, atención cerrada o de otra mesa. Nada se registró.</summary>
+    /// <summary>401/403/410: QR revocado, sesión vencida, atención cerrada o de otra mesa. Nada se registró.</summary>
     SesionInvalida,
 
     /// <summary>409/423: el restaurante no recibe pedidos. Nada se registró.</summary>
     RestauranteNoDisponible,
 
-    /// <summary>422: cantidades, observaciones, comentario o medio de pago fuera de las reglas.</summary>
+    /// <summary>400/422: cantidades, observaciones, comentario o medio de pago fuera de las reglas.</summary>
     Invalido,
 
     /// <summary>409: la misma Idempotency-Key llegó con otro contenido.</summary>
@@ -141,12 +143,6 @@ public sealed record ResultadoEnvioPedido(
 /// <summary>
 /// PROPUESTA (POST /api/v1/pos/cobros, lo usa el POS, no la web del cliente). La clave de reintento va en Idempotency-Key.
 /// </summary>
-/// <param name="SucursalId">Sede de la mesa.</param>
-/// <param name="MesaId">Mesa (identidad permanente).</param>
-/// <param name="SesionMesaId">Atención que se cobra.</param>
-/// <param name="Modalidad">Modalidad de cobro.</param>
-/// <param name="PedidoIds">Pedidos a cobrar. Individual: vacío = todos los pendientes del comensal. Mesa completa: se ignora.</param>
-/// <param name="SesionComensalId">Comensal que paga sus pedidos (solo pago individual).</param>
 public sealed record SolicitudCobro(
     Guid SucursalId,
     Guid MesaId,
@@ -158,23 +154,11 @@ public sealed record SolicitudCobro(
 public enum EstadoCobro
 {
     Registrado,
-
-    /// <summary>Algún pedido ya fue cobrado: no se registra un segundo cobro.</summary>
     YaCobrado,
-
-    /// <summary>Algún pedido fue rechazado por el restaurante: no se cobra.</summary>
     PedidoNoCobrable,
-
-    /// <summary>No hay consumos pendientes que cobrar.</summary>
     SinPedidosPendientes,
-
-    /// <summary>Pago en línea: integración futura con pasarela.</summary>
     ModalidadNoHabilitada,
-
-    /// <summary>Datos inconsistentes (pedido de otra mesa, atención o comensal).</summary>
     Invalido,
-
-    /// <summary>No se pudo guardar el cobro en el almacenamiento; el estado en memoria se revirtió.</summary>
     ErrorAlmacenamiento,
 }
 
@@ -219,29 +203,37 @@ public static class TextosPedido
         EstadoPedido.EnPreparacion => "En preparación",
         EstadoPedido.Listo => "Listo para servir",
         EstadoPedido.Entregado => "Entregado",
+        EstadoPedido.Finalizado => "Finalizado",
         EstadoPedido.Rechazado => "Rechazado por caja",
+        EstadoPedido.Cancelado => "Cancelado",
         _ => estado.ToString(),
     };
 
-    public static string Pago(EstadoPago pago) => pago switch
+    public static string Pago(EstadoPago pago, bool esSimulado = true) => pago switch
     {
-        EstadoPago.Pagado => "Pago registrado en caja (DEMO)",
+        EstadoPago.Pagado => esSimulado ? "Pago registrado en caja (DEMO)" : "Pago registrado en caja",
         _ => "Pendiente · se paga en caja",
     };
 
-    /// <summary>Texto del pago según el pedido: modalidad del cobro, entregado sin pagar o rechazado (no se cobra).</summary>
-    public static string Pago(PedidoDto pedido) => pedido switch
+    /// <summary>Texto del pago según el pedido: modalidad del cobro, entregado sin pagar o rechazado/cancelado (no se cobra).</summary>
+    public static string Pago(PedidoDto pedido, bool esSimulado = true)
     {
-        { Estado: EstadoPedido.Rechazado, EstadoPago: EstadoPago.PendienteEnCaja } => "Sin cobro (pedido rechazado)",
-        { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Individual } => "Pagado individualmente en caja (DEMO)",
-        { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Agrupado } => "Pagado en una cuenta agrupada (DEMO)",
-        { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.MesaCompleta } => "Pagado con la cuenta de la mesa completa (DEMO)",
-        { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Online } => "Pagado en línea (DEMO)",
-        { Estado: EstadoPedido.Entregado, EstadoPago: EstadoPago.PendienteEnCaja } => "Entregado · pago pendiente en caja",
-        _ => Pago(pedido.EstadoPago),
-    };
+        var sufijo = esSimulado ? " (DEMO)" : "";
+        return pedido switch
+        {
+            { Estado: EstadoPedido.Rechazado, EstadoPago: EstadoPago.PendienteEnCaja } => "Sin cobro (pedido rechazado)",
+            { Estado: EstadoPedido.Cancelado, EstadoPago: EstadoPago.PendienteEnCaja } => "Sin cobro (pedido cancelado)",
+            { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Individual } => $"Pagado individualmente en caja{sufijo}",
+            { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Agrupado } => $"Pagado en una cuenta agrupada{sufijo}",
+            { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.MesaCompleta } => $"Pagado con la cuenta de la mesa completa{sufijo}",
+            { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Online } => $"Pagado en línea{sufijo}",
+            { Estado: EstadoPedido.Entregado, EstadoPago: EstadoPago.PendienteEnCaja } => "Entregado · pago pendiente en caja",
+            { Estado: EstadoPedido.Finalizado, EstadoPago: EstadoPago.PendienteEnCaja } => "Finalizado · pago pendiente en caja",
+            _ => Pago(pedido.EstadoPago, esSimulado),
+        };
+    }
 
-    /// <summary>Pasos que se muestran en la línea de tiempo (el rechazo se muestra aparte).</summary>
+    /// <summary>Pasos que se muestran en la línea de tiempo (rechazo y cancelación se muestran aparte).</summary>
     public static IReadOnlyList<EstadoPedido> Pasos { get; } =
         [EstadoPedido.Enviado, EstadoPedido.Aceptado, EstadoPedido.EnPreparacion, EstadoPedido.Listo, EstadoPedido.Entregado];
 }
