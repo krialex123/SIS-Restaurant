@@ -12,13 +12,11 @@ Escenario 1 · Cambio rápido de pedido A -> B (A demorado, llega como Finalizad
   [OK]    tras llegar A como Finalizado, la pantalla sigue mostrando B y no A
   [OK]    el seguimiento de B no se detuvo por la respuesta finalizada de A
   [OK]    hubo un poll posterior de B (GET B: 1 -> 2)
-  [OK]    B se actualizó con la nueva respuesta del poll (estado actual: «En preparación
-(estado actual)»)
+  [OK]    B se actualizó con la nueva respuesta del poll (estado actual: «En preparación»)
   [OK]    0 POST /pedidos durante el escenario 1
 Escenario 1b · A llega con respuesta inválida después de abrir B
   [OK]    B conserva sus datos y no muestra el aviso de respuesta inválida de A
-  [OK]    B sigue actualizándose tras la respuesta inválida tardía de A (estado actual: «✔ Listo para servir
-(estado actual)»)
+  [OK]    B sigue actualizándose tras la respuesta inválida tardía de A (estado actual: «Listo para servir»)
   [OK]    0 POST /pedidos durante el escenario 1b
 
 Escenario 3 · Recuperación ante respuesta inválida en GET /pedidos/{id}
