@@ -18,6 +18,7 @@ public static class PedidoEndpoints
         var grupo = app.MapGroup("/api/v1/public").WithTags("Pedidos de mesa");
         grupo.MapPost("/mesa/sesion", Iniciar);
         grupo.MapPost("/pedidos", Registrar);
+        grupo.MapGet("/pedidos", Listar);
         grupo.MapGet("/pedidos/{id:guid}", Consultar);
     }
 
@@ -175,36 +176,68 @@ public static class PedidoEndpoints
         return pedido is null ? Results.NotFound() : Results.Ok(pedido);
     }
 
-    private static async Task<object?> Leer(CentralDbContext db, Sesion s, Guid id, CancellationToken ct)
+    private static async Task<IResult> Listar(CentralDbContext db, HttpContext http,
+        int? pagina, int? limite, CancellationToken ct)
     {
-        var filas = await db.Database.SqlQuery<Cabecera>($"""
-            SELECT p.Numero,p.CreadoUtc,p.Moneda,p.Total,p.PreferenciaPago AS MedioPago,
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var s = await Autorizar(db, http, ct);
+        if (s is null) return Results.Unauthorized();
+
+        var numero = pagina ?? 1;
+        var tamano = limite ?? 50;
+        if (tamano is < 1 or > 100 || numero < 1 || numero > int.MaxValue / tamano)
+            return Results.BadRequest(new { codigo = "paginacion_invalida" });
+
+        return Results.Ok(await Buscar(db, s, null, tamano, (numero - 1) * tamano, ct));
+    }
+
+    private static async Task<object?> Leer(CentralDbContext db, Sesion s, Guid id, CancellationToken ct)
+        => (await Buscar(db, s, id, 1, 0, ct)).SingleOrDefault();
+
+    // La identidad proviene exclusivamente del bearer validado. Paginar antes de unir las líneas.
+    private static async Task<List<object>> Buscar(CentralDbContext db, Sesion s, Guid? id,
+        int limite, int offset, CancellationToken ct)
+    {
+        var filas = await db.Database.SqlQuery<FilaPedido>($"""
+            SELECT p.Id,p.Numero,p.CreadoUtc,p.Moneda,p.Total,p.PreferenciaPago AS MedioPago,
                    CASE WHEN p.Estado='pendienteAceptacion' THEN 'Enviado'
                         ELSE CONCAT(UPPER(LEFT(p.Estado,1)),SUBSTRING(p.Estado,2)) END AS Estado,
-                   p.EstadoPago,p.Comentario,h.Motivo AS MotivoRechazo
-            FROM Pedido p
+                   p.EstadoPago,p.Comentario,h.Motivo AS MotivoRechazo,
+                   d.ProductoId,d.NombreProducto AS Nombre,d.Cantidad,d.PrecioUnitario,d.Observacion,d.Subtotal
+            FROM (
+                SELECT x.* FROM Pedido x
+                WHERE x.EmpresaId={s.EmpresaId} AND x.SucursalId={s.SucursalId}
+                  AND x.SesionComensalId={s.ComensalId} AND x.SesionMesaId={s.SesionMesaId}
+                  AND ({id == null} OR x.Id={id.GetValueOrDefault()})
+                ORDER BY x.CreadoUtc DESC,x.Id DESC LIMIT {limite} OFFSET {offset}
+            ) p
+            JOIN PedidoDetalle d ON d.EmpresaId=p.EmpresaId AND d.SucursalId=p.SucursalId AND d.PedidoId=p.Id
             LEFT JOIN PedidoEstadoHistorial h ON h.EmpresaId=p.EmpresaId AND h.SucursalId=p.SucursalId
                  AND h.PedidoId=p.Id AND h.VersionPedido=p.VersionPedido AND h.Estado='rechazado'
-            WHERE p.EmpresaId={s.EmpresaId} AND p.SucursalId={s.SucursalId} AND p.Id={id}
-              AND p.SesionComensalId={s.ComensalId} AND p.SesionMesaId={s.SesionMesaId}
+            ORDER BY p.CreadoUtc DESC,p.Id DESC,d.Linea
             """).ToListAsync(ct);
-        if (filas.SingleOrDefault() is not { } p) return null;
-        var lineas = await db.Database.SqlQuery<Detalle>($"""
-            SELECT ProductoId,NombreProducto AS Nombre,Cantidad,PrecioUnitario,Observacion,Subtotal
-            FROM PedidoDetalle WHERE EmpresaId={s.EmpresaId} AND SucursalId={s.SucursalId}
-              AND PedidoId={id} ORDER BY Linea
-            """).ToListAsync(ct);
-        return new { id, p.Numero, s.SucursalId, s.Sede, s.MesaNumero,
-            registradoUtc = DateTime.SpecifyKind(p.CreadoUtc, DateTimeKind.Utc),
-            p.Moneda, p.Total, p.MedioPago, p.Estado, p.EstadoPago, p.MotivoRechazo, p.Comentario, lineas };
+
+        return filas.GroupBy(f => f.Id).Select(grupo =>
+        {
+            var p = grupo.First();
+            return (object)new
+            {
+                p.Id, p.Numero, s.SucursalId, s.Sede, s.MesaNumero,
+                registradoUtc = DateTime.SpecifyKind(p.CreadoUtc, DateTimeKind.Utc),
+                p.Moneda, p.Total, p.MedioPago, p.Estado, p.EstadoPago, p.MotivoRechazo, p.Comentario,
+                lineas = grupo.Select(d => new
+                {
+                    d.ProductoId, d.Nombre, d.Cantidad, d.PrecioUnitario, d.Observacion, d.Subtotal
+                }).ToList()
+            };
+        }).ToList();
     }
 
     private sealed record MesaAbierta(Guid EmpresaId, Guid SucursalId, Guid QrId, Guid SesionMesaId);
     private sealed record Sesion(Guid EmpresaId, Guid SucursalId, Guid ComensalId, Guid SesionMesaId,
         string Sede, int MesaNumero, string Moneda, long VersionCarta);
     private sealed record Previa(Guid PedidoId, byte[] Huella);
-    private sealed record Cabecera(string Numero, DateTime CreadoUtc, string Moneda, decimal Total,
-        string MedioPago, string Estado, string EstadoPago, string? Comentario, string? MotivoRechazo);
-    private sealed record Detalle(Guid ProductoId, string Nombre, int Cantidad, decimal PrecioUnitario,
-        string Observacion, decimal Subtotal);
+    private sealed record FilaPedido(Guid Id, string Numero, DateTime CreadoUtc, string Moneda, decimal Total,
+        string MedioPago, string Estado, string EstadoPago, string? Comentario, string? MotivoRechazo,
+        Guid ProductoId, string Nombre, int Cantidad, decimal PrecioUnitario, string Observacion, decimal Subtotal);
 }
