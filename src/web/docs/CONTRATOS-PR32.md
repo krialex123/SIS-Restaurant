@@ -101,3 +101,9 @@
 - **Avisos de sesiones anteriores:** si no se puede verificar que un envío pendiente pertenece al comensal actual, la web muestra solo un aviso genérico, sin sede, salón, mesa, hora ni referencias. Ocultar ese aviso no borra ningún pendiente. La consulta de solo lectura por referencia de envío sigue siendo una dependencia de backend; mientras no exista, la verificación es con caja sin usar la referencia.
 - **Consulta individual:** `GET /api/v1/public/pedidos/{id}` debe devolver el pedido solicitado con su `id`. Si responde 200 con cuerpo vacío, JSON malformado, `null`, `id` ausente, vacío o distinto, la web no muestra otro pedido ni cambia estado o pago: informa «No pudimos actualizar tu pedido. Vuelve a consultar en un momento.» y marca el último estado válido como pendiente de actualización.
 - **Verificación en caja:** caja todavía no permite buscar por los 8 caracteres de la referencia de envío; la web no promete esa búsqueda.
+
+---
+
+## 7. Observación posterior a la 3.ª revisión del PR #39 — Cambio rápido entre pedidos
+
+- El detalle de pedido consulta cada pedido con `GET /api/v1/public/pedidos/{id}`. Al pasar de un pedido a otro, solo la consulta del pedido vigente puede actualizar la pantalla; una respuesta tardía del pedido anterior (finalizada, con error o inválida) se descarta. No cambia ningún contrato con la API.

@@ -1,5 +1,14 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 3 — Observación posterior a la 3.ª revisión del PR #39 (cambio rápido entre pedidos)
+
+- **Problema:** en `PedidoDetalle.razor`, si la consulta de A seguía en curso al abrir B, `_consultando` podía impedir que arrancara la consulta de B; la respuesta tardía de A podía mostrarse en la pantalla de B y, si A estaba finalizado, detener el seguimiento de B.
+- **Solución:** el ciclo de consulta y seguimiento se encapsuló en `src/web/Services/SeguimientoPedidoDetalle.cs`, que usa `PedidoDetalle.razor`. Cada cambio de pedido crea una generación nueva, cancela el `CancellationTokenSource` de la anterior y consulta el pedido nuevo de inmediato. Solo la generación vigente puede cambiar el detalle, los avisos, el estado de consulta y el seguimiento; las respuestas tardías de pedidos anteriores se descartan. Al salir de la pantalla (`DisposeAsync`) se cancela la consulta pendiente y el seguimiento. Un nuevo dibujado con el mismo `Id` no reinicia la consulta.
+- **Pruebas:** `RevisionPr39CuartaTests.cs` (8 casos, deterministas, sin timers reales).
+- **Chromium:** se repitió el recorrido en Chromium headless (Playwright) con la publicación Release en `Modo = Api` contra una API stub HTTP local: cambio rápido A → B, privacidad de avisos en dispositivo compartido y recuperación ante respuesta inválida. Bitácora en `docs/evidencias/entrega-3/prueba-integracion-chromium.txt` y capturas `rev4-*.png`.
+
+---
+
 ## Fase 2 · Entrega 3 — Tercera revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
 
 Resuelve los 3 puntos de la tercera revisión sobre `7749b09`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
