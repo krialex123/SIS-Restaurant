@@ -57,6 +57,15 @@ public sealed class PedidoServiceApi(
                 Sesion: EstadoSesionMesa.SinSesion);
         }
 
+        if (solicitud.SesionMesaId == Guid.Empty || solicitud.SesionComensalId == Guid.Empty
+            || solicitud.SesionMesaId != contexto.SesionMesaId
+            || solicitud.SesionComensalId != contexto.SesionComensalId)
+        {
+            return new ResultadoEnvioPedido(EstadoEnvio.NoAutorizado,
+                Mensaje: EnvioPedidoState.MensajeOtraAtencion,
+                Sesion: EstadoSesionMesa.OtraMesa);
+        }
+
         if (!Guid.TryParseExact(claveIdempotencia, "D", out var claveGuid) || claveGuid == Guid.Empty)
         {
             return new ResultadoEnvioPedido(EstadoEnvio.Invalido,
@@ -80,7 +89,7 @@ public sealed class PedidoServiceApi(
 
         if (respuesta.StatusCode is HttpStatusCode.Created or HttpStatusCode.OK)
         {
-            var pedido = await LeerPedidoAsync(respuesta, ct);
+            var pedido = await LeerPedidoConfirmadoAsync(respuesta, ct);
             return new ResultadoEnvioPedido(
                 EstadoEnvio.Registrado,
                 Pedido: pedido,
@@ -143,106 +152,191 @@ public sealed class PedidoServiceApi(
         var claveCoalescing = $"{contexto.ClaveComensal}:{HuellaCorta(bearer)}";
 
         Task<IReadOnlyList<PedidoDto>> tarea;
+        TaskCompletionSource<IReadOnlyList<PedidoDto>>? tcsPropio = null;
+
         lock (_bloqueoListado)
         {
             if (!_listadosEnCurso.TryGetValue(claveCoalescing, out tarea!))
             {
-                tarea = EjecutarListadoPaginadoAsync(claveCoalescing, bearer, ct);
+                tcsPropio = new TaskCompletionSource<IReadOnlyList<PedidoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                tarea = tcsPropio.Task;
                 _listadosEnCurso[claveCoalescing] = tarea;
             }
+        }
+
+        if (tcsPropio is not null)
+        {
+            // Se registra ANTES de iniciar y corre con CancellationToken.None para que cancelar el 1.er solicitante no aborte al 2.º.
+            _ = EjecutarYCompletarListadoAsync(claveCoalescing, bearer, tarea, tcsPropio);
         }
 
         return ct.CanBeCanceled ? tarea.WaitAsync(ct) : tarea;
     }
 
-    private async Task<IReadOnlyList<PedidoDto>> EjecutarListadoPaginadoAsync(
+    private async Task EjecutarYCompletarListadoAsync(
         string claveCoalescing,
         string bearer,
-        CancellationToken ct)
+        Task<IReadOnlyList<PedidoDto>> tareaRegistrada,
+        TaskCompletionSource<IReadOnlyList<PedidoDto>> tcs)
     {
         try
         {
-            var resultado = new List<PedidoDto>();
-            var vistos = new HashSet<Guid>();
-            var paginasLeidas = 0;
+            var resultado = await EjecutarListadoPaginadoAsync(bearer, CancellationToken.None);
+            RemoverListadoSiCoincide(claveCoalescing, tareaRegistrada);
+            tcs.TrySetResult(resultado);
+        }
+        catch (Exception ex)
+        {
+            RemoverListadoSiCoincide(claveCoalescing, tareaRegistrada);
+            tcs.TrySetException(ex);
+        }
+    }
 
-            for (var pagina = PaginaPorDefecto; pagina <= _maximoPaginas; pagina++)
+    private void RemoverListadoSiCoincide(string clave, Task<IReadOnlyList<PedidoDto>> tareaRegistrada)
+    {
+        lock (_bloqueoListado)
+        {
+            if (_listadosEnCurso.TryGetValue(clave, out var actual) && ReferenceEquals(actual, tareaRegistrada))
             {
-                List<PedidoApiDto> recibidos;
-                try
-                {
-                    using var peticion = new HttpRequestMessage(HttpMethod.Get, $"{Ruta}?pagina={pagina}&limite={_limite}");
-                    peticion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+                _listadosEnCurso.Remove(clave);
+            }
+        }
+    }
 
-                    using var respuesta = await http.SendAsync(peticion, ct);
-                    await VerificarAutorizacionAsync(respuesta, ct);
-                    respuesta.EnsureSuccessStatusCode();
-                    recibidos = await respuesta.Content.ReadFromJsonAsync<List<PedidoApiDto>>(JsonOpciones, ct) ?? [];
-                }
-                catch (SesionPedidoInvalidaException)
+    private async Task<IReadOnlyList<PedidoDto>> EjecutarListadoPaginadoAsync(
+        string bearer,
+        CancellationToken ct)
+    {
+        var resultado = new List<PedidoDto>();
+        var vistos = new HashSet<Guid>();
+        var paginasLeidas = 0;
+
+        for (var pagina = PaginaPorDefecto; pagina <= _maximoPaginas; pagina++)
+        {
+            List<PedidoApiDto?> recibidos;
+            try
+            {
+                using var peticion = new HttpRequestMessage(HttpMethod.Get, $"{Ruta}?pagina={pagina}&limite={_limite}");
+                peticion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+
+                using var respuesta = await http.SendAsync(peticion, ct);
+                await VerificarAutorizacionAsync(respuesta, ct);
+                respuesta.EnsureSuccessStatusCode();
+                recibidos = await LeerPaginaPedidosAsync(respuesta, pagina, paginasLeidas, resultado.Count, ct);
+            }
+            catch (SesionPedidoInvalidaException)
+            {
+                throw;
+            }
+            catch (ListadoPedidosIncompletoException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (paginasLeidas > 0 && (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested)))
+            {
+                logger?.LogWarning("Interrupción al paginar pedidos en página {Pagina} tras leer {PaginasLeidas} página(s).", pagina, paginasLeidas);
+                throw new ListadoPedidosIncompletoException(
+                    paginasLeidas,
+                    resultado.Count,
+                    "No pudimos cargar todos tus pedidos por una interrupción de conexión. No mostramos totales parciales para evitar importes incorrectos.",
+                    ex);
+            }
+
+            paginasLeidas++;
+            var nuevosEnPagina = 0;
+            foreach (var item in recibidos)
+            {
+                if (item is null)
                 {
-                    throw;
-                }
-                catch (Exception ex) when (paginasLeidas > 0 && (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested)))
-                {
-                    logger?.LogWarning("Interrupción al paginar pedidos en página {Pagina} tras leer {PaginasLeidas} página(s).", pagina, paginasLeidas);
+                    RegistrarIncidencia("pedido", "(elemento_nulo_en_pagina)", Guid.Empty);
                     throw new ListadoPedidosIncompletoException(
                         paginasLeidas,
                         resultado.Count,
-                        "No pudimos cargar todos tus pedidos por una interrupción de conexión. No mostramos totales parciales para evitar importes incorrectos.",
-                        ex);
+                        "Recibimos un registro incompleto al consultar tus pedidos. Para evitar totales incorrectos, reintenta la consulta.");
                 }
 
-                paginasLeidas++;
-                var nuevosEnPagina = 0;
-                foreach (var item in recibidos)
+                var mapeado = MapearPedido(item);
+                if (mapeado is null)
                 {
-                    if (item is null)
-                    {
-                        RegistrarIncidencia("pedido", "(nulo)", Guid.Empty);
-                        continue;
-                    }
-
-                    var mapeado = MapearPedido(item);
-                    if (mapeado is null)
-                    {
-                        continue;
-                    }
-
-                    if (vistos.Add(mapeado.Id))
-                    {
-                        resultado.Add(mapeado);
-                        nuevosEnPagina++;
-                    }
-                }
-
-                if (recibidos.Count < _limite)
-                {
-                    return resultado;
-                }
-
-                if (nuevosEnPagina == 0)
-                {
-                    logger?.LogWarning("La página {Pagina} no aportó pedidos nuevos; se detiene la paginación como incompleta.", pagina);
                     throw new ListadoPedidosIncompletoException(
                         paginasLeidas,
                         resultado.Count,
-                        "No pudimos completar la lista de tus pedidos. Reintenta para ver los totales completos.");
+                        "Recibimos un pedido sin identificador válido. Para evitar totales incorrectos, reintenta la consulta.");
+                }
+
+                if (vistos.Add(mapeado.Id))
+                {
+                    resultado.Add(mapeado);
+                    nuevosEnPagina++;
                 }
             }
 
-            logger?.LogWarning("Se alcanzó el límite de seguridad de {MaxPaginas} páginas al listar pedidos.", _maximoPaginas);
+            if (recibidos.Count < _limite)
+            {
+                return resultado;
+            }
+
+            if (nuevosEnPagina == 0)
+            {
+                logger?.LogWarning("La página {Pagina} no aportó pedidos nuevos; se detiene la paginación como incompleta.", pagina);
+                throw new ListadoPedidosIncompletoException(
+                    paginasLeidas,
+                    resultado.Count,
+                    "No pudimos completar la lista de tus pedidos. Reintenta para ver los totales completos.");
+            }
+        }
+
+        logger?.LogWarning("Se alcanzó el límite de seguridad de {MaxPaginas} páginas al listar pedidos.", _maximoPaginas);
+        throw new ListadoPedidosIncompletoException(
+            paginasLeidas,
+            resultado.Count,
+            "Hay más pedidos de los que pudimos recuperar en una sola consulta. Consulta con caja o reintenta.");
+    }
+
+    private async Task<List<PedidoApiDto?>> LeerPaginaPedidosAsync(
+        HttpResponseMessage respuesta,
+        int pagina,
+        int paginasLeidas,
+        int pedidosParciales,
+        CancellationToken ct)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+        if (string.IsNullOrWhiteSpace(cuerpo))
+        {
+            logger?.LogWarning("Respuesta vacía al listar pedidos en página {Pagina}.", pagina);
             throw new ListadoPedidosIncompletoException(
                 paginasLeidas,
-                resultado.Count,
-                "Hay más pedidos de los que pudimos recuperar en una sola consulta. Consulta con caja o reintenta.");
+                pedidosParciales,
+                "La API devolvió una respuesta vacía al consultar tus pedidos. Para evitar totales incorrectos, reintenta.");
         }
-        finally
+
+        try
         {
-            lock (_bloqueoListado)
+            using var doc = JsonDocument.Parse(cuerpo);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
-                _listadosEnCurso.Remove(claveCoalescing);
+                logger?.LogWarning("Respuesta no es un arreglo JSON en página {Pagina} (tipo {Tipo}).", pagina, doc.RootElement.ValueKind);
+                throw new ListadoPedidosIncompletoException(
+                    paginasLeidas,
+                    pedidosParciales,
+                    "No pudimos interpretar la lista de tus pedidos. Para evitar totales incorrectos, reintenta.");
             }
+
+            if (doc.RootElement.GetArrayLength() == 0)
+            {
+                return [];
+            }
+
+            return JsonSerializer.Deserialize<List<PedidoApiDto?>>(cuerpo, JsonOpciones) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            logger?.LogWarning("JSON malformado al listar pedidos en página {Pagina}.", pagina);
+            throw new ListadoPedidosIncompletoException(
+                paginasLeidas,
+                pedidosParciales,
+                "No pudimos interpretar la lista de tus pedidos. Para evitar totales incorrectos, reintenta.",
+                ex);
         }
     }
 
@@ -342,6 +436,36 @@ public sealed class PedidoServiceApi(
             var (estado, mensaje) = await ErrorSesionApi.InterpretarAsync(respuesta, ct);
             throw new SesionPedidoInvalidaException(estado, mensaje);
         }
+    }
+
+    private async Task<PedidoDto> LeerPedidoConfirmadoAsync(HttpResponseMessage respuesta, CancellationToken ct)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+        if (string.IsNullOrWhiteSpace(cuerpo))
+        {
+            logger?.LogWarning("Respuesta HTTP {Status} vacía al registrar pedido; se mantiene envío en verificación.", (int)respuesta.StatusCode);
+            throw new RespuestaPedidoInciertaException("Recibimos una respuesta vacía del servidor al registrar el pedido. Conservamos tu referencia para verificarlo sin duplicar.");
+        }
+
+        PedidoApiDto? dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<PedidoApiDto>(cuerpo, JsonOpciones);
+        }
+        catch (JsonException ex)
+        {
+            logger?.LogWarning("Respuesta HTTP {Status} con JSON malformado al registrar pedido; se mantiene envío en verificación.", (int)respuesta.StatusCode);
+            throw new RespuestaPedidoInciertaException("No pudimos interpretar la respuesta del servidor al registrar el pedido. Conservamos tu referencia para verificarlo sin duplicar.", ex);
+        }
+
+        var mapeado = dto is null ? null : MapearPedido(dto);
+        if (mapeado is null)
+        {
+            logger?.LogWarning("Respuesta HTTP {Status} sin identificador de pedido válido; se mantiene envío en verificación.", (int)respuesta.StatusCode);
+            throw new RespuestaPedidoInciertaException("La respuesta del servidor no incluyó un identificador de pedido válido. Conservamos tu referencia para verificarlo sin duplicar.");
+        }
+
+        return mapeado;
     }
 
     private async Task<PedidoDto> LeerPedidoAsync(HttpResponseMessage respuesta, CancellationToken ct)

@@ -49,3 +49,10 @@ public sealed class ListadoPedidosIncompletoException(int paginasLeidas, int ped
     public int PaginasLeidas { get; } = paginasLeidas;
     public int PedidosParciales { get; } = pedidosParciales;
 }
+
+/// <summary>
+/// El servidor respondió 200/201 al registrar el pedido pero el cuerpo está vacío, malformado o sin identificador válido.
+/// El pedido pudo haberse registrado: se conserva el envío pendiente con la misma clave de idempotencia y el carrito.
+/// </summary>
+public sealed class RespuestaPedidoInciertaException(string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna);

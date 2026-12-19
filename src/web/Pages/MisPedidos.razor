@@ -47,8 +47,9 @@ else
         {
             <div class="aviso otra-atencion" role="note">
                 <b>🗂️ Envío pendiente de otra mesa o atención</b>
-                <p>@otro.Contexto.Sede · @otro.Contexto.Salon · Mesa @otro.Contexto.Numero.ToString("D2") · atención #@ContextoMesa.Corto(otro.Contexto.SesionMesaId) · referencia <code>@otro.ClaveIdempotencia[..8]</code>. @EnvioPedidoState.MensajeOtraAtencion</p>
-                <div class="bloqueo-acciones"><button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="() => VerificarOtroAsync(otro)">Verificar ese envío (no crea otro pedido)</button></div>
+                <p>@otro.Contexto.Sede · @otro.Contexto.Salon · Mesa @otro.Contexto.Numero.ToString("D2") · @otro.CreadoUtc.ToLocalTime().ToString("HH:mm") · atención #@ContextoMesa.Corto(otro.Contexto.SesionMesaId) · referencia <code>@otro.ClaveIdempotencia[..8]</code>.</p>
+                <p class="help">No se reenvía para evitar registrar un pedido en otra mesa o atención. Verifícalo directamente con caja indicando esa referencia.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => OcultarOtroAsync(otro)">Ya lo verifiqué con caja (ocultar aviso)</button></div>
             </div>
         }
 
@@ -145,15 +146,11 @@ else
 
     private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();
 
-    private async Task VerificarOtroAsync(EnvioPendiente envio)
+    private async Task OcultarOtroAsync(EnvioPendiente envio)
     {
-        var r = await Envio.ReintentarAsync(claveComensal: envio.Contexto.ClaveComensal);
-        Toast.Mostrar(r.Estado switch
+        if (await Envio.DescartarPendienteDeOtraAtencionAsync(envio.Contexto.ClaveComensal))
         {
-            EstadoConfirmacion.Enviado => "✅ Ese pedido sí se registró en su atención. No se duplicó.",
-            EstadoConfirmacion.Verificando => "⏳ Seguimos sin respuesta. Inténtalo en un momento.",
-            _ => "ℹ️ " + (string.IsNullOrWhiteSpace(r.Mensaje) ? "Ese envío no se registró." : r.Mensaje),
-        }, esError: r.Estado != EstadoConfirmacion.Enviado);
-        await CargarAsync();
+            Toast.Mostrar("ℹ️ Aviso ocultado. No se reenvió ningún pedido.");
+        }
     }
 }

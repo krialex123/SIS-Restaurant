@@ -176,8 +176,19 @@ public sealed class EnvioPedidoState(
             ? propia
             : null;
 
+    /// <summary>
+    /// Envíos sin respuesta de otra mesa o atención anterior de esta pestaña. Nunca expone envíos de otro comensal
+    /// que comparta la misma atención (dispositivo compartido). Solo para verificación informativa con caja (sin POST).
+    /// </summary>
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
-        => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
+        => _pendientes
+            .Where(p => p.Key != mesa.Contexto?.ClaveComensal
+                        && !(mesa.Contexto is { SesionMesaId: { } actualMesa }
+                             && p.Value.Contexto.SesionMesaId == actualMesa
+                             && p.Value.Contexto.SesionComensalId != mesa.Contexto.SesionComensalId))
+            .Select(p => p.Value)
+            .OrderBy(p => p.CreadoUtc)
+            .ToList();
 
     /// <summary>True si el navegador no deja leer o escribir los datos del envío (se informa al cliente).</summary>
     public bool AlmacenNoDisponible { get; private set; }
@@ -364,13 +375,13 @@ public sealed class EnvioPedidoState(
     /// <summary>
     /// Reintenta un envío incierto con la misma clave y el mismo contenido.
     /// </summary>
-    /// <param name="automatico">True cuando lo dispara la app (por ejemplo, al recargar): solo actúa sobre el envío de la
-    /// atención y comensal actuales.</param>
-    /// <param name="claveComensal">Envío de otra atención a verificar a pedido del cliente (<see cref="ContextoMesa.ClaveComensal"/>).
-    /// Se envía con su propio contexto: el servidor no lo mezcla con la atención actual.</param>
+    /// <param name="automatico">True cuando lo dispara la app (por ejemplo, al recargar).</param>
+    /// <param name="claveComensal">Clave opcional; tanto en reintentos manuales como automáticos solo se permite reenviar
+    /// si coincide exactamente con la mesa, atención y comensal actuales (nunca ejecuta POST para otra atención).</param>
     /// <param name="ct">Cancelación.</param>
     public async Task<ResultadoConfirmacion> ReintentarAsync(bool automatico = false, string? claveComensal = null, CancellationToken ct = default)
     {
+        _ = automatico;
         if (Enviando)
         {
             return new ResultadoConfirmacion(EstadoConfirmacion.EnCurso);
@@ -387,7 +398,12 @@ public sealed class EnvioPedidoState(
                 return Bloqueado(MotivoBloqueo.Ninguno);
             }
 
-            if (automatico && envio.Contexto.ClaveComensal != mesa.Contexto?.ClaveComensal)
+            if (mesa.Contexto is not { TieneSesion: true } actual
+                || envio.Contexto.ClaveComensal != actual.ClaveComensal
+                || envio.Contexto.SucursalId != actual.SucursalId
+                || envio.Contexto.MesaId != actual.MesaId
+                || envio.Solicitud.SesionMesaId != actual.SesionMesaId
+                || envio.Solicitud.SesionComensalId != actual.SesionComensalId)
             {
                 return new ResultadoConfirmacion(EstadoConfirmacion.Bloqueado, MotivoBloqueo.ContextoCambiado, Mensaje: MensajeOtraAtencion);
             }
@@ -399,6 +415,31 @@ public sealed class EnvioPedidoState(
             Enviando = false;
             OnChange?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Oculta el aviso de un envío pendiente de otra mesa o atención anterior una vez verificado con caja,
+    /// sin ejecutar ningún POST ni tocar referencias de otro comensal de la atención actual.
+    /// </summary>
+    public async Task<bool> DescartarPendienteDeOtraAtencionAsync(string claveComensal)
+    {
+        await InicializarAsync();
+        if (string.IsNullOrWhiteSpace(claveComensal) || !_pendientes.TryGetValue(claveComensal, out var envio))
+        {
+            return false;
+        }
+
+        // Nunca permitir descartar el pendiente de otro comensal de la misma atención (dispositivo compartido).
+        if (mesa.Contexto is { SesionMesaId: { } actualMesa }
+            && envio.Contexto.SesionMesaId == actualMesa
+            && envio.Contexto.SesionComensalId != mesa.Contexto.SesionComensalId)
+        {
+            return false;
+        }
+
+        await DescartarPendienteAsync(envio);
+        OnChange?.Invoke();
+        return true;
     }
 
     /// <summary>Consulta un pedido propio. Sin conexión no borra nada: la pantalla conserva el último estado.</summary>
@@ -811,5 +852,5 @@ public sealed class EnvioPedidoState(
         => new(EstadoConfirmacion.SinRespaldo, MotivoBloqueo.AlmacenNoDisponible, Mensaje: MensajeSinRespaldo);
 
     private static bool EsFalloDeRed(Exception ex, CancellationToken ct)
-        => ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
+        => ex is HttpRequestException or RespuestaPedidoInciertaException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 }
