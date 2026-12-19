@@ -82,3 +82,14 @@
    - **Funcionalidad:** URL HTTPS pública/túnel con API + MySQL poblado (2 sedes, salones, mesas, productos), CORS configurado en `Web:Origenes`, QR válidos/revocados y mecanismo POS para aceptar/rechazar pedidos.
    - **Motivo:** ejecutar la validación integral del punto 4 con celulares físicos.
    - **Prioridad:** Alta (para validación de campo). **¿Bloquea Fase 2?:** Solo las pruebas de entorno real (identificadas como pendientes por dependencia externa). **Alternativa temporal:** pruebas automatizadas HTTP fieles + Chromium local.
+
+
+---
+
+## 5. Segunda revisión del PR #39 — Endurecimiento de reintentos, parsing y ciclo de vida
+
+- **Separación de consulta vs. reenvío:** `EnvioPedidoState.ReintentarAsync` exige coincidencia exacta de mesa, atención y comensal en reintentos manuales y automáticos; `PedidoServiceApi.EnviarAsync` valida `solicitud.SesionMesaId/SesionComensalId` contra `contexto` antes del `POST`; `MisPedidos.razor` nunca ejecuta `POST` desde avisos de otra atención y nunca expone referencias de otro comensal en dispositivo compartido.
+- **Respuestas 200/201 no interpretables:** cuerpo vacío, JSON malformado o pedido sin ID válido se tratan como `RespuestaPedidoInciertaException` (estado `Verificando`, misma `Idempotency-Key`, carrito intacto).
+- **Integridad de listados:** `GET /pedidos` distingue `[]` válido de `null`/vacío/no-arreglo/corrupto o elementos `null`/sin ID en cualquier página (`EstadoConsulta.Incompleto`, sin totales parciales).
+- **Coalescing seguro:** `_listadosEnCurso` registra `TaskCompletionSource` antes de iniciar, usa `CancellationToken.None` interno con `.WaitAsync(ct)` independiente por solicitante y limpia antes de resolver en éxito, error o cancelación.
+- **Suite completa verificada:** **398 / 398** (`SisRestaurant.Web.Tests`: 265/265, `SisRestaurant.Api.Tests`: 24/24, `PosCafeteria.Tests`: 109/109).

@@ -1,5 +1,17 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 3 — Segunda revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
+
+Resuelve los 5 puntos de la segunda revisión sobre `a45ed4c`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
+
+- **Punto 1 (bloqueo de reintento en otra atención + separación de consulta sin POST):** `EnvioPedidoState.ReintentarAsync` bloquea tanto reintentos manuales como automáticos si cambia mesa, atención o comensal; `PedidoServiceApi.EnviarAsync` valida también coincidencia de contexto antes de enviar cualquier `POST`; `MisPedidos.razor` elimina el botón que llamaba a `ReintentarAsync` y ofrece verificación informativa con caja + descarte sin ejecutar `POST`; `PendientesDeOtrasAtenciones` nunca expone ni permite borrar referencias de otro comensal en dispositivo compartido.
+- **Punto 2 (200/201 no interpretable):** `PedidoServiceApi.LeerPedidoConfirmadoAsync` convierte cuerpo vacío, JSON malformado o pedido sin ID válido en `RespuestaPedidoInciertaException`, tratada por `EnvioPedidoState` como envío incierto (`Verificando`) conservando carrito, cuerpo y misma `Idempotency-Key` hasta recuperar con una sola alta.
+- **Punto 3 (totales incompletos en «Mis pedidos»):** `PedidoServiceApi.LeerPaginaPedidosAsync` distingue `[]` válido de cuerpo vacío, `null`, objeto no-arreglo, JSON malformado o registros `null`/sin ID válido en cualquier página, lanzando `ListadoPedidosIncompletoException` para ocultar totales parciales y ofrecer reintento.
+- **Punto 4 (ciclo de vida de `_listadosEnCurso`):** `ListarPropiosAsync` usa `TaskCompletionSource` registrado bajo lock antes de iniciar el trabajo, corre con `CancellationToken.None` (cada solicitante espera con `.WaitAsync(ct)` para que cancelar el 1.º no aborte al 2.º) y garantiza limpieza antes de completar tras éxito, error o cancelación.
+- **Pruebas:** `RevisionPr39SegundaTests.cs` (+15 casos nuevos). Build Release con 0 advertencias y **398 / 398 pruebas en verde** (265 web, 24 API, 109 POS).
+
+---
+
 ## Fase 2 · Entrega 3 — Primera revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
 
 Atiende todas las observaciones de la primera revisión técnica sobre `75a913f`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
