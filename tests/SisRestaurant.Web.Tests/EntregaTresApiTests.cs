@@ -201,18 +201,21 @@ public class EntregaTresApiTests
         var listaB = await comensalB.Envio.ListarAsync();
         Assert.Empty(listaB.Pedidos);
 
+        var sesionAnteriorA = comensalA.Mesa.Contexto!.SesionMesaId;
+
         // Caja cierra la atención y abre una nueva en la misma mesa.
         api.CerrarYAbrirNuevaAtencion(QrCentro01);
 
-        // Token viejo de A recibe 401 -> SesionInvalida (oculta historial y ofrece reescanear).
+        // Token viejo de A recibe 401 -> SesionInvalida, limpia sesión local y oculta historial.
         var listaAVieja = await comensalA.Envio.ListarAsync();
         Assert.Equal(EstadoConsulta.SesionInvalida, listaAVieja.Estado);
         Assert.Empty(listaAVieja.Pedidos);
+        Assert.Null(comensalA.Mesa.Contexto);
 
         // Nuevo comensal en la nueva atención no ve nada de la atención anterior.
         var nuevo = CrearCliente(api);
         await nuevo.EscanearAsync(QrCentro01);
-        Assert.NotEqual(comensalA.Mesa.Contexto!.SesionMesaId, nuevo.Mesa.Contexto!.SesionMesaId);
+        Assert.NotEqual(sesionAnteriorA, nuevo.Mesa.Contexto!.SesionMesaId);
         Assert.Empty((await nuevo.Envio.ListarAsync()).Pedidos);
     }
 
