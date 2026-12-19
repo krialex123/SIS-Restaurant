@@ -1,5 +1,16 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 3 — Tercera revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
+
+Resuelve los 3 puntos de la tercera revisión sobre `7749b09`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
+
+- **Punto 1 (avisos de atenciones anteriores en dispositivos compartidos):** cuando hay envíos sin respuesta que no pertenecen al comensal actual (otra mesa, otra atención u otro comensal), `MisPedidos.razor` y `Revision.razor` ya no muestran sede, salón, mesa, hora, atención ni referencia: solo un aviso genérico (`EnvioPedidoState.MensajeAvisoGenericoEnviosPrevios`), porque compartir una pestaña o dispositivo no acredita identidad. «Ocultar este aviso» (`OcultarAvisoGenericoEnviosPrevios`) solo oculta el aviso para el comensal actual en esa sesión; `DescartarPendienteDeOtraAtencionAsync` ya nunca borra un pendiente. Se mantiene el bloqueo de reintentos manuales y automáticos entre atenciones. El propio comensal, si vuelve a su misma sesión, sigue viendo «Estamos verificando tu pedido» y puede verificarlo con la misma clave.
+- **Punto 2 (consulta individual con respuesta inválida):** `PedidoServiceApi.ConsultarAsync` (`GET /api/v1/public/pedidos/{id}`) trata HTTP 200 con cuerpo vacío, JSON malformado, `null`, ID ausente, vacío o distinto del solicitado como `ConsultaPedidoInvalidaException`, con `Warning` que solo indica el tipo de incidencia (sin cuerpo, tokens ni credenciales). `EnvioPedidoState.ConsultarAsync` lo devuelve como `EstadoConsulta.RespuestaInvalida`; `PedidoDetalle.razor` muestra «No pudimos actualizar tu pedido. Vuelve a consultar en un momento.», conserva el último estado válido marcado como **pendiente de actualización** y permite volver a consultar (solo GET). `401`/`403`/`410` (sesión inválida) y `404` (no encontrado) siguen diferenciados.
+- **Punto 3 (mensaje de verificación en caja):** se quitaron las referencias de 8 caracteres y la promesa de buscar por ellas en caja. Para un envío incierto propio se usa: «No pudimos confirmar si tu pedido llegó. Antes de volver a pedir, consulta con caja para evitar duplicados.»
+- **Pruebas:** `RevisionPr39TerceraTests.cs` (17 casos).
+
+---
+
 ## Fase 2 · Entrega 3 — Segunda revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
 
 Resuelve los 5 puntos de la segunda revisión sobre `a45ed4c`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.

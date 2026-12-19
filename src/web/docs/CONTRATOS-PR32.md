@@ -93,3 +93,11 @@
 - **Integridad de listados:** `GET /pedidos` distingue `[]` válido de `null`/vacío/no-arreglo/corrupto o elementos `null`/sin ID en cualquier página (`EstadoConsulta.Incompleto`, sin totales parciales).
 - **Coalescing seguro:** `_listadosEnCurso` registra `TaskCompletionSource` antes de iniciar, usa `CancellationToken.None` interno con `.WaitAsync(ct)` independiente por solicitante y limpia antes de resolver en éxito, error o cancelación.
 - **Suite completa verificada:** **398 / 398** (`SisRestaurant.Web.Tests`: 265/265, `SisRestaurant.Api.Tests`: 24/24, `PosCafeteria.Tests`: 109/109).
+
+---
+
+## 6. Tercera revisión del PR #39 — Privacidad en dispositivos compartidos y consulta individual
+
+- **Avisos de sesiones anteriores:** si no se puede verificar que un envío pendiente pertenece al comensal actual, la web muestra solo un aviso genérico, sin sede, salón, mesa, hora ni referencias. Ocultar ese aviso no borra ningún pendiente. La consulta de solo lectura por referencia de envío sigue siendo una dependencia de backend; mientras no exista, la verificación es con caja sin usar la referencia.
+- **Consulta individual:** `GET /api/v1/public/pedidos/{id}` debe devolver el pedido solicitado con su `id`. Si responde 200 con cuerpo vacío, JSON malformado, `null`, `id` ausente, vacío o distinto, la web no muestra otro pedido ni cambia estado o pago: informa «No pudimos actualizar tu pedido. Vuelve a consultar en un momento.» y marca el último estado válido como pendiente de actualización.
+- **Verificación en caja:** caja todavía no permite buscar por los 8 caracteres de la referencia de envío; la web no promete esa búsqueda.
