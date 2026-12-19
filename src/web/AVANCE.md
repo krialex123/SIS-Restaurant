@@ -1,5 +1,30 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 3 — Primera revisión técnica del PR #39 (`feature/fase-02-web-entrega-3`)
+
+Atiende todas las observaciones de la primera revisión técnica sobre `75a913f`, manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
+
+### 1. Invalidación y recuperación de sesiones
+- `MesaServiceApi` implementa `InvalidarSesion(ContextoMesa)`, elimina la entrada de caché y guarda huellas SHA-256 de tokens e identidades rechazadas para **nunca reutilizar un token previamente rechazado por el servidor** aunque `VenceUtc` siga vigente localmente.
+- `MesaState.InvalidarSesionActualAsync` limpia inmediatamente memoria, `sessionStorage` (`sisweb.mesa`, `sisweb.identidades`) e identidad local (`localStorage`), conservando únicamente el motivo diferenciado (`UltimaInvalidacion`) para informar al cliente.
+- `ErrorSesionApi` diferencia los 4 motivos según código HTTP y JSON `{ codigo }`: **sesión vencida** (`sesion_vencida`/401), **atención cerrada** (`atencion_cerrada`/`sesion_cerrada`), **QR revocado** (`qr_revocado`/410) y **mesa temporalmente bloqueada / no habilitada** (`mesa_no_habilitada`/`mesa_bloqueada`/403).
+- `PedidoDetalle`, `MisPedidos` y `Revision` detienen inmediatamente el polling, muestran el mensaje diferenciado y ofrecen reescanear. Al abrir una nueva atención (`PaginaMesa`), `LimpiarHistorialDeOtrasAtencionesAsync` limpia el historial previo y `EnvioPedidoState` protege los envíos inciertos sin reenvío automático.
+
+### 2. Paginación y consistencia de importes
+- `PedidoServiceApi.ListarPropiosAsync` recupera todas las páginas (`pagina=1, 2, ...`, tope de seguridad 100 páginas), deduplica por `id` entre páginas y hace *coalescing* de llamadas concurrentes por sesión para evitar consultas simultáneas innecesarias.
+- Ante interrupción de conexión en una página intermedia lanza `ListadoPedidosIncompletoException`; `EnvioPedidoState.ListarAsync()` devuelve `EstadoConsulta.Incompleto` y `MisPedidos.razor` oculta totales parciales mostrando aviso y botón «Reintentar carga completa».
+
+### 3. Tratamiento de estados desconocidos
+- Agregados `EstadoPedido.Desconocido` y `EstadoPago.Desconocido` (nunca se asume `Enviado` ni `PendienteEnCaja` ante valores no reconocidos, vacíos o respuestas incompletas sin número/total).
+- Excluidos explícitamente de `PendienteDePago` y `ConfirmadoPagado` (totales en `MisPedidos.razor`), con aviso visible de verificación con caja en `MisPedidos` y `PedidoDetalle`.
+- Registro de incidencias en `ILogger<PedidoServiceApi>` (`Warning`) con `SanitizarParaLog` (trunca y redacta cualquier cadena tipo Bearer/token, sin credenciales ni datos sensibles).
+
+### 4. Compilación y pruebas
+- **Build Release:** 0 advertencias, 0 errores.
+- **Pruebas automatizadas:** **383 / 383 en verde** (`SisRestaurant.Web.Tests`: **250/250**, +11 pruebas nuevas en `RevisionPr39Tests.cs`; `SisRestaurant.Api.Tests`: **24/24**; `PosCafeteria.Tests`: **109/109**).
+
+---
+
 ## Fase 2 · Entrega 3 — De la carta al pedido real (`feature/fase-02-web-entrega-3`)
 
 Integra `src/web` con los endpoints públicos reales de `src/api` en `main` (PR #36, #37 y #38, commit base `74b7b6c`), manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.

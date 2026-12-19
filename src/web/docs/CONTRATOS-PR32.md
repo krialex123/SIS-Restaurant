@@ -42,3 +42,43 @@
 3. **`POST /pedidos` acepta únicamente `medioPago == "caja"`:** está alineado con el alcance actual sin pasarela, pero requerirá ampliación explícita en el backend si se habilitan otros medios en fases futuras.
 4. **Cierre de sesión de pestaña pierde el Bearer (`TokenComensal`):** por seguridad `TokenComensal` no se persiste en `localStorage`; si el cliente cierra completamente el navegador tras enviar un pedido, una nueva llamada a `POST /mesa/sesion` genera otro `SesionComensalId` y no recupera el historial de la sesión anterior (debe verificar con caja).
 5. **CORS en producción / pruebas desde celular:** `Program.cs` solo habilita `http://localhost:5080` por defecto en Development; probar desde un celular en LAN/HTTPS requiere configurar `Web:Origenes` en la API y servir ambos por HTTPS.
+
+
+---
+
+## 4. Primera revisión del PR #39 — Separación explícita de pruebas y requerimientos del backend
+
+### 4.1 Clasificación de pruebas (Simuladas vs. API real vs. Pendientes por dependencia externa)
+
+| Categoría | Qué cubre hoy | Evidencia / Estado |
+|---|---|---|
+| **A. Pruebas con servicios/HTTP simulados** | 250 pruebas en `SisRestaurant.Web.Tests` (`EntregaTresApiTests` + `RevisionPr39Tests` + suites Entregas 1 y 2) + recorrido real en Chromium (`Modo = Api` contra contrato HTTP fiel en `localhost:5205` con CORS). Cubre invalidación anticipada por 401/403/410, 4 motivos diferenciados, no reutilización de tokens rechazados, paginación >50 pedidos (125 pedidos en 3 páginas), coalescing, corte en página 2, estados `Desconocido` y log sanitizado. | **Verificado (383/383 verde + 10 capturas Chromium, 0 errores de consola)** |
+| **B. Pruebas con API real** | `SisRestaurant.Api.Tests` (24/24 pruebas de la solución en CI/Docker). La web aún no se ha conectado contra una instancia viva de `SisRestaurant.Api` + MySQL en este contenedor porque no existe servidor MySQL local. | **24/24 tests API en verde; integración web→API viva pendiente de entorno** |
+| **C. Pruebas pendientes por dependencia externa (entorno de @krialex123)** | Escaneo QR desde celular físico en HTTPS, carta/precios reales por sucursal en MySQL, registro real en MySQL, bandeja POS de caja (aceptar/rechazar), 4 celulares físicos en misma mesa, múltiples rondas, aislamiento entre sucursales, cambio de disponibilidad/precios en vivo, cortes de red reales y cierre/apertura de atención en MySQL. | **Pendiente por dependencia externa (entorno HTTPS + MySQL + POS + QR de prueba)** |
+
+### 4.2 Requerimientos adicionales del backend (Sección 6)
+
+1. **Endpoint de totales consolidados del comensal (`GET /api/v1/public/pedidos/resumen`)**
+   - **Funcionalidad:** devolver totales consolidados (`pendientePago`, `pagado`, `cantidadPedidos`, `cantidadRechazados`, `moneda`) calculados en MySQL para la sesión vigente del comensal.
+   - **Motivo:** evita recorrer múltiples páginas en el celular solo para mostrar la cuenta acumulada y elimina cualquier riesgo de totales inconsistentes durante cargas paginadas largas.
+   - **Ejemplo:** `GET /api/v1/public/pedidos/resumen` con `Authorization: Bearer <token>` → `200 OK { "moneda": "PEN", "cantidadPedidos": 62, "pendientePago": 145.50, "pagado": 320.00, "rechazados": 2 }`.
+   - **Prioridad:** Media-Alta.
+   - **¿Bloquea Fase 2?:** No (la web ya pagina todas las páginas y oculta totales si hay interrupción).
+   - **Alternativa temporal:** paginación completa con `GET /api/v1/public/pedidos?pagina=N&limite=50` + estado `Incompleto` ante cortes (ya implementado).
+
+2. **`salonId` en `POST /api/v1/public/mesa/validar`**
+   - **Funcionalidad:** incluir `salonId` (GUID) en la respuesta JSON de `POST /api/v1/public/mesa/validar`.
+   - **Motivo:** distinguir salones por identificador estable aunque se renombren.
+   - **Ejemplo:** `200 OK { "token": "...", "sucursalId": "...", "sede": "Sede Centro", "salonId": "...", "salon": "Salón Principal", "mesaId": "...", "numero": 1, "venceUtc": "..." }`.
+   - **Prioridad:** Media. **¿Bloquea Fase 2?:** No. **Alternativa temporal:** `MesaId` + `SucursalId` (ya garantiza unicidad).
+
+3. **Códigos diferenciados en `401/403/410` en endpoints públicos de sesión y pedidos**
+   - **Funcionalidad:** devolver JSON `{ "codigo": "sesion_vencida" | "atencion_cerrada" | "qr_revocado" | "mesa_no_habilitada" }` en `/mesa/sesion`, `/pedidos` y `/pedidos/{id}`.
+   - **Motivo:** mostrar al cliente la causa exacta sin ambigüedad.
+   - **Ejemplo:** `401 { "codigo": "atencion_cerrada" }`, `410 { "codigo": "qr_revocado" }`, `403 { "codigo": "mesa_no_habilitada" }`.
+   - **Prioridad:** Media-Alta. **¿Bloquea Fase 2?:** No. **Alternativa temporal:** `ErrorSesionApi` ya soporta tanto códigos explícitos como respaldo por código HTTP.
+
+4. **Entorno de pruebas integrado (HTTPS + MySQL + CORS + QR de prueba + caja)**
+   - **Funcionalidad:** URL HTTPS pública/túnel con API + MySQL poblado (2 sedes, salones, mesas, productos), CORS configurado en `Web:Origenes`, QR válidos/revocados y mecanismo POS para aceptar/rechazar pedidos.
+   - **Motivo:** ejecutar la validación integral del punto 4 con celulares físicos.
+   - **Prioridad:** Alta (para validación de campo). **¿Bloquea Fase 2?:** Solo las pruebas de entorno real (identificadas como pendientes por dependencia externa). **Alternativa temporal:** pruebas automatizadas HTTP fieles + Chromium local.
