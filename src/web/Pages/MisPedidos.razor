@@ -38,18 +38,18 @@ else
         {
             <div class="aviso otra-atencion" role="status">
                 <b>🔄 Tu pedido anterior pudo haberse registrado</b>
-                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo abajo en «Mis pedidos» o con caja usando esa referencia para evitar duplicados.</p>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm")). @EnvioPedidoState.MensajeEnvioInciertoPropio Revisa también la lista de abajo.</p>
                 <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 
-        @foreach (var otro in Envio.PendientesDeOtrasAtenciones)
+        @if (Envio.MostrarAvisoGenericoEnviosPrevios)
         {
             <div class="aviso otra-atencion" role="note">
-                <b>🗂️ Envío pendiente de otra mesa o atención</b>
-                <p>@otro.Contexto.Sede · @otro.Contexto.Salon · Mesa @otro.Contexto.Numero.ToString("D2") · @otro.CreadoUtc.ToLocalTime().ToString("HH:mm") · atención #@ContextoMesa.Corto(otro.Contexto.SesionMesaId) · referencia <code>@otro.ClaveIdempotencia[..8]</code>.</p>
-                <p class="help">No se reenvía para evitar registrar un pedido en otra mesa o atención. Verifícalo directamente con caja indicando esa referencia.</p>
-                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => OcultarOtroAsync(otro)">Ya lo verifiqué con caja (ocultar aviso)</button></div>
+                <b>🗂️ Aviso de este dispositivo</b>
+                <p>@EnvioPedidoState.MensajeAvisoGenericoEnviosPrevios</p>
+                <p class="help">Por privacidad no mostramos datos de sesiones anteriores. Este envío no se reenvía desde aquí.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="OcultarAvisoGenerico">Ocultar este aviso</button></div>
             </div>
         }
 
@@ -146,11 +146,12 @@ else
 
     private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();
 
-    private async Task OcultarOtroAsync(EnvioPendiente envio)
+    private void OcultarAvisoGenerico()
     {
-        if (await Envio.DescartarPendienteDeOtraAtencionAsync(envio.Contexto.ClaveComensal))
+        // Solo oculta el aviso para el comensal actual: no borra ningún envío pendiente ni ejecuta POST.
+        if (Envio.OcultarAvisoGenericoEnviosPrevios())
         {
-            Toast.Mostrar("ℹ️ Aviso ocultado. No se reenvió ningún pedido.");
+            Toast.Mostrar("ℹ️ Aviso ocultado. No se borró ni se reenvió ningún pedido.");
         }
     }
 }

@@ -39,6 +39,10 @@ else if (_pedido is null)
         {
             <div class="aviso bloqueo" role="alert"><b>No encontramos ese pedido</b><p>Solo puedes ver pedidos enviados desde este navegador en esta mesa.</p></div>
         }
+        else if (_estado == EstadoConsulta.RespuestaInvalida)
+        {
+            <div class="aviso bloqueo respuesta-invalida" role="alert"><b>🔄 No pudimos actualizar tu pedido</b><p>@(_mensajeSesion ?? EnvioPedidoState.MensajeConsultaInvalida) No hace falta volver a pedirlo: solo se repite la consulta.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarAsync">Volver a consultar</button></div></div>
+        }
         else if (_estado == EstadoConsulta.SinConexion)
         {
             <div class="aviso bloqueo" role="alert"><b>📡 Sin conexión</b><p>No pudimos consultar tu pedido. No hace falta volver a pedirlo.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarAsync">Reintentar</button></div></div>
@@ -117,14 +121,25 @@ else
             @if (p.Comentario is not null){<div class="resumen-fila"><span>Comentario</span><span>@p.Comentario</span></div>}
         </div>
 
+        @if (_respuestaInvalida)
+        {
+            <div class="aviso bloqueo respuesta-invalida" role="alert">
+                <b>🔄 No pudimos actualizar tu pedido</b>
+                <p>@(_mensajeSesion ?? EnvioPedidoState.MensajeConsultaInvalida)</p>
+                <p class="help">El estado y el pago que ves abajo son los últimos válidos y están <b>pendientes de actualización</b>.</p>
+                @if (p.EsFinal){<div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarAsync">Volver a consultar</button></div>}
+            </div>
+        }
+
         <p class="help" role="status">
             @if (_sinConexion){<span>📡 Sin conexión: se muestra el último estado conocido. </span>}
+            @if (_respuestaInvalida){<span>🔄 Pendiente de actualización: se muestra el último estado válido. </span>}
             @if (p.EsFinal){<span>Seguimiento finalizado. </span>}else{<span>Se actualiza cada @((int)EnvioPedidoState.IntervaloSeguimiento.TotalSeconds) s mientras esta pantalla está abierta. </span>}
             @if (_actualizado is { } hora){<span>Última consulta: @hora.ToString("HH:mm:ss").</span>}
         </p>
 
         <div class="acciones-pedido">
-            @if (!p.EsFinal){<button type="button" class="btn sec" @onclick="ConsultarAsync">Actualizar ahora</button>}
+            @if (!p.EsFinal){<button type="button" class="btn sec" @onclick="ConsultarAsync">@(_respuestaInvalida ? "Volver a consultar" : "Actualizar ahora")</button>}
             @if (p.Estado != EstadoPedido.Rechazado){<button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Volver a pedir</button>}
             <a class="btn" href="carta">Volver a la carta</a>
         </div>
@@ -143,6 +158,7 @@ else
     private EstadoConsulta? _estado;
     private string? _mensajeSesion;
     private bool _sinConexion;
+    private bool _respuestaInvalida;
     private bool _copiando;
     private bool _consultando;
     private DateTime? _actualizado;
@@ -168,10 +184,25 @@ else
         _consultando = true;
         try
         {
-        var r = await Envio.ConsultarAsync(Id);
+        ResultadoConsultaPedido r;
+        try
+        {
+            r = await Envio.ConsultarAsync(Id);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            // Ninguna falla de la consulta debe romper la pantalla: se trata como respuesta no actualizable y se puede reintentar.
+            r = new ResultadoConsultaPedido(EstadoConsulta.RespuestaInvalida, Mensaje: EnvioPedidoState.MensajeConsultaInvalida);
+        }
+
         _estado = r.Estado;
         _mensajeSesion = r.Mensaje;
         _sinConexion = r.Estado == EstadoConsulta.SinConexion;
+        _respuestaInvalida = r.Estado == EstadoConsulta.RespuestaInvalida;
         if (r.Estado == EstadoConsulta.SesionInvalida)
         {
             _pedido = null;

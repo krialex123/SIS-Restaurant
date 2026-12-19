@@ -56,3 +56,11 @@ public sealed class ListadoPedidosIncompletoException(int paginasLeidas, int ped
 /// </summary>
 public sealed class RespuestaPedidoInciertaException(string mensaje, Exception? interna = null)
     : Exception(mensaje, interna);
+
+/// <summary>
+/// La consulta individual (<c>GET /api/v1/public/pedidos/{id}</c>) respondió HTTP 200, pero el cuerpo no se puede interpretar
+/// como el pedido solicitado: vacío, JSON malformado, <c>null</c>, identificador ausente, vacío o distinto del solicitado.
+/// No significa que el pedido no exista ni que haya cambiado de estado o pago; la pantalla ofrece volver a consultar.
+/// </summary>
+public sealed class ConsultaPedidoInvalidaException(string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna);

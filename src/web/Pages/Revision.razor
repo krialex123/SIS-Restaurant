@@ -47,16 +47,17 @@ else
         {
             <div class="aviso otra-atencion" role="status">
                 <b>🔄 Tu pedido anterior pudo haberse registrado</b>
-                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo en <a href="pedidos">Mis pedidos</a> o con caja usando esa referencia para evitar duplicados.</p>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm")). @EnvioPedidoState.MensajeEnvioInciertoPropio Revisa también <a href="pedidos">Mis pedidos</a>.</p>
                 <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => Envio.DescartarAvisoTrasCierreAsync()">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 
-        @if (Envio.PendientesDeOtrasAtenciones.Count > 0)
+        @if (Envio.MostrarAvisoGenericoEnviosPrevios)
         {
             <div class="aviso otra-atencion" role="note">
-                <b>🗂️ Tienes un envío pendiente de otra mesa o atención</b>
-                <p>Lo conservamos aparte y no se reintenta solo para no mezclarlo con esta atención. Puedes verificarlo en <a href="pedidos">Mis pedidos</a>.</p>
+                <b>🗂️ Aviso de este dispositivo</b>
+                <p>@EnvioPedidoState.MensajeAvisoGenericoEnviosPrevios</p>
+                <p class="help">Por privacidad no mostramos datos de sesiones anteriores. Puedes ver u ocultar este aviso en <a href="pedidos">Mis pedidos</a>.</p>
             </div>
         }
 
@@ -75,7 +76,8 @@ else
                 <b>⏳ Estamos verificando tu pedido</b>
                 <p>@EnvioPedidoState.MensajeVerificando</p>
                 <p class="help">Si cerraste el navegador, recargaste la página o se cortó la conexión, lo verificamos solo al volver a esta pantalla.</p>
-                <p class="help">Referencia del envío: <code>@pendiente.ClaveIdempotencia[..8]</code> · @Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
+                <p class="help">@Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
+                <p class="help">@EnvioPedidoState.MensajeEnvioInciertoPropio</p>
                 <div class="bloqueo-acciones">
                     <button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="ReintentarAsync">@(Envio.Enviando ? "Verificando…" : "Reintentar ahora")</button>
                 </div>

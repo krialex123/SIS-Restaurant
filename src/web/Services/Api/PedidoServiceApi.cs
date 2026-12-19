@@ -135,7 +135,7 @@ public sealed class PedidoServiceApi(
 
         await VerificarAutorizacionAsync(respuesta, ct);
         respuesta.EnsureSuccessStatusCode();
-        return await LeerPedidoAsync(respuesta, ct);
+        return await LeerPedidoAsync(respuesta, pedidoId, ct);
     }
 
     /// <summary>
@@ -468,22 +468,61 @@ public sealed class PedidoServiceApi(
         return mapeado;
     }
 
-    private async Task<PedidoDto> LeerPedidoAsync(HttpResponseMessage respuesta, CancellationToken ct)
+    private async Task<PedidoDto> LeerPedidoAsync(HttpResponseMessage respuesta, Guid pedidoSolicitado, CancellationToken ct)
     {
-        var dto = await respuesta.Content.ReadFromJsonAsync<PedidoApiDto>(JsonOpciones, ct);
+        var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
+        if (string.IsNullOrWhiteSpace(cuerpo))
+        {
+            throw ConsultaInvalida("cuerpo vacío", pedidoSolicitado);
+        }
+
+        PedidoApiDto? dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<PedidoApiDto>(cuerpo, JsonOpciones);
+        }
+        catch (JsonException)
+        {
+            // No se registra el cuerpo ni la excepción (podrían contener datos sensibles): solo el tipo de incidencia.
+            throw ConsultaInvalida("JSON malformado", pedidoSolicitado);
+        }
+        catch (NotSupportedException)
+        {
+            throw ConsultaInvalida("contenido no interpretable", pedidoSolicitado);
+        }
+
         if (dto is null)
         {
-            RegistrarIncidencia("respuesta", "(vacia)", Guid.Empty);
-            throw new InvalidOperationException("La API devolvió una respuesta vacía para el pedido.");
+            throw ConsultaInvalida("null", pedidoSolicitado);
+        }
+
+        if (dto.Id is not { } id || id == Guid.Empty)
+        {
+            throw ConsultaInvalida("identificador ausente o vacío", pedidoSolicitado);
+        }
+
+        if (id != pedidoSolicitado)
+        {
+            // Nunca mostrar otro pedido ni asumir cambios de estado o pago a partir de él.
+            throw ConsultaInvalida("identificador distinto del solicitado", pedidoSolicitado);
         }
 
         var mapeado = MapearPedido(dto);
         if (mapeado is null)
         {
-            throw new InvalidOperationException("La API devolvió un pedido incompleto (sin identificador válido).");
+            throw ConsultaInvalida("pedido incompleto", pedidoSolicitado);
         }
 
         return mapeado;
+    }
+
+    private ConsultaPedidoInvalidaException ConsultaInvalida(string incidencia, Guid pedidoSolicitado)
+    {
+        logger?.LogWarning(
+            "Respuesta inválida al consultar un pedido individual ({Incidencia}, pedido #{PedidoCorto}); se conserva el último estado válido.",
+            incidencia,
+            ContextoMesa.Corto(pedidoSolicitado));
+        return new ConsultaPedidoInvalidaException(EnvioPedidoState.MensajeConsultaInvalida);
     }
 
     private static async Task<ResultadoEnvioPedido> InterpretarConflictoAsync(HttpResponseMessage respuesta, CancellationToken ct)

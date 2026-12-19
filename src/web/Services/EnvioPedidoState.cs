@@ -50,6 +50,12 @@ public enum EstadoConsulta
 
     /// <summary>La consulta paginada se interrumpió antes de completarse: no se deben mostrar importes parciales como definitivos.</summary>
     Incompleto,
+
+    /// <summary>
+    /// El servidor respondió a la consulta individual, pero la respuesta no se pudo interpretar (vacía, JSON malformado,
+    /// <c>null</c>, sin identificador o con un identificador distinto del solicitado). No se asume ningún cambio de estado ni pago.
+    /// </summary>
+    RespuestaInvalida,
 }
 
 public sealed record ResultadoConsultaPedido(
@@ -140,6 +146,22 @@ public sealed class EnvioPedidoState(
         "No pudimos guardar la referencia de tu pedido en este navegador (almacenamiento bloqueado, modo privado o sin espacio). " +
         "Para no arriesgarnos a duplicarlo, no lo enviamos. Tu carrito se conserva: habilita el almacenamiento del sitio o pide ayuda al personal.";
 
+    /// <summary>Mensaje recuperable cuando la consulta individual de un pedido devuelve una respuesta inválida.</summary>
+    public const string MensajeConsultaInvalida =
+        "No pudimos actualizar tu pedido. Vuelve a consultar en un momento.";
+
+    /// <summary>Aviso para un envío incierto propio: caja todavía no puede buscar por la referencia de envío.</summary>
+    public const string MensajeEnvioInciertoPropio =
+        "No pudimos confirmar si tu pedido llegó. Antes de volver a pedir, consulta con caja para evitar duplicados.";
+
+    /// <summary>
+    /// Aviso genérico cuando hay envíos sin respuesta en este dispositivo cuya pertenencia al comensal actual no se puede
+    /// verificar. No incluye sede, salón, mesa, hora ni referencias: compartir una pestaña o dispositivo no acredita identidad.
+    /// </summary>
+    public const string MensajeAvisoGenericoEnviosPrevios =
+        "En este dispositivo quedó un envío sin confirmar de una sesión anterior. Si no reconoces haberlo hecho, no es tuyo. " +
+        "Si crees que tu pedido no llegó, consulta con caja antes de volver a pedir para evitar duplicados.";
+
     public const string MensajeOtraAtencion =
         "Ese envío es de otra mesa, atención o comensal: no se reintenta automáticamente para no mezclarlo con tu atención actual.";
 
@@ -149,6 +171,9 @@ public sealed class EnvioPedidoState(
     private readonly Dictionary<string, ReferenciaEnvioTrasCierre> _referenciasLocal = new(StringComparer.Ordinal);
     private bool _iniciado;
     private bool _lecturaFallida;
+
+    /// <summary>Comensales (ClaveComensal) que ocultaron el aviso genérico en esta sesión. No toca los pendientes.</summary>
+    private readonly HashSet<string> _avisosGenericosOcultos = new(StringComparer.Ordinal);
 
     /// <summary>Clave de almacenamiento del envío pendiente de un comensal en una atención.</summary>
     public static string ClaveEnvioDe(ContextoMesa contexto) => $"{ClaveEnvio}:{contexto.ClaveComensal}";
@@ -177,8 +202,9 @@ public sealed class EnvioPedidoState(
             : null;
 
     /// <summary>
-    /// Envíos sin respuesta de otra mesa o atención anterior de esta pestaña. Nunca expone envíos de otro comensal
-    /// que comparta la misma atención (dispositivo compartido). Solo para verificación informativa con caja (sin POST).
+    /// Envíos sin respuesta guardados en esta pestaña que NO pertenecen al comensal actual (otra mesa, otra atención o
+    /// otro comensal). Compartir pestaña o dispositivo no acredita identidad, así que la interfaz nunca muestra estos
+    /// envíos con sus datos: solo usa <see cref="MostrarAvisoGenericoEnviosPrevios"/>. Se conserva para diagnóstico y pruebas.
     /// </summary>
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
         => _pendientes
@@ -189,6 +215,35 @@ public sealed class EnvioPedidoState(
             .Select(p => p.Value)
             .OrderBy(p => p.CreadoUtc)
             .ToList();
+
+    /// <summary>
+    /// True si hay envíos sin respuesta en este dispositivo que no se pueden atribuir al comensal actual y el comensal
+    /// actual no ocultó el aviso genérico. La vista solo muestra <see cref="MensajeAvisoGenericoEnviosPrevios"/>.
+    /// </summary>
+    public bool MostrarAvisoGenericoEnviosPrevios
+        => mesa.Contexto is { TieneSesion: true } actual
+           && !_avisosGenericosOcultos.Contains(actual.ClaveComensal)
+           && _pendientes.Keys.Any(k => k != actual.ClaveComensal);
+
+    /// <summary>
+    /// Oculta el aviso genérico SOLO para el comensal actual (en esta sesión de la pestaña). Nunca borra ni modifica
+    /// envíos pendientes, propios ni ajenos, y nunca ejecuta un POST.
+    /// </summary>
+    public bool OcultarAvisoGenericoEnviosPrevios()
+    {
+        if (mesa.Contexto is not { TieneSesion: true } actual)
+        {
+            return false;
+        }
+
+        var agregado = _avisosGenericosOcultos.Add(actual.ClaveComensal);
+        if (agregado)
+        {
+            OnChange?.Invoke();
+        }
+
+        return true;
+    }
 
     /// <summary>True si el navegador no deja leer o escribir los datos del envío (se informa al cliente).</summary>
     public bool AlmacenNoDisponible { get; private set; }
@@ -418,28 +473,18 @@ public sealed class EnvioPedidoState(
     }
 
     /// <summary>
-    /// Oculta el aviso de un envío pendiente de otra mesa o atención anterior una vez verificado con caja,
-    /// sin ejecutar ningún POST ni tocar referencias de otro comensal de la atención actual.
+    /// Antes descartaba el envío pendiente de otra mesa o atención. Tercera revisión del PR #39: un envío de otra mesa,
+    /// atención o comensal no se puede atribuir al comensal actual (compartir pestaña o dispositivo no acredita identidad),
+    /// así que NUNCA se borra desde aquí. Solo oculta el aviso genérico para el comensal actual, sin tocar pendientes
+    /// ajenos ni ejecutar POST. Devuelve siempre false: ningún pendiente se descarta.
     /// </summary>
     public async Task<bool> DescartarPendienteDeOtraAtencionAsync(string claveComensal)
     {
         await InicializarAsync();
-        if (string.IsNullOrWhiteSpace(claveComensal) || !_pendientes.TryGetValue(claveComensal, out var envio))
-        {
-            return false;
-        }
-
-        // Nunca permitir descartar el pendiente de otro comensal de la misma atención (dispositivo compartido).
-        if (mesa.Contexto is { SesionMesaId: { } actualMesa }
-            && envio.Contexto.SesionMesaId == actualMesa
-            && envio.Contexto.SesionComensalId != mesa.Contexto.SesionComensalId)
-        {
-            return false;
-        }
-
-        await DescartarPendienteAsync(envio);
-        OnChange?.Invoke();
-        return true;
+        _ = claveComensal;
+        // Solo se oculta el aviso en la vista del comensal actual; el pendiente (propio o ajeno) se conserva intacto.
+        OcultarAvisoGenericoEnviosPrevios();
+        return false;
     }
 
     /// <summary>Consulta un pedido propio. Sin conexión no borra nada: la pantalla conserva el último estado.</summary>
@@ -464,6 +509,10 @@ public sealed class EnvioPedidoState(
         {
             await InvalidarSesionPorServidorAsync(contexto, ex.Estado, ex.Message);
             return new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: ex.Estado, Mensaje: ex.Message);
+        }
+        catch (ConsultaPedidoInvalidaException ex)
+        {
+            return new ResultadoConsultaPedido(EstadoConsulta.RespuestaInvalida, Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {

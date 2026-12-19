@@ -116,9 +116,13 @@ public class RevisionPr39SegundaTests
         Assert.Equal(MotivoBloqueo.ContextoCambiado, manual.Motivo);
         Assert.Equal(1, postsEnServidor); // CERO POST nuevos!
 
-        // 4. Ocultar el aviso tras verificar con caja también genera CERO POST.
-        Assert.True(await envio.DescartarPendienteDeOtraAtencionAsync(m5.ClaveComensal));
-        Assert.Empty(envio.PendientesDeOtrasAtenciones);
+        // 4. Ocultar el aviso (3.ª revisión: solo oculta el aviso genérico para el comensal actual) genera CERO POST
+        //    y NO borra el envío pendiente de la mesa 5, que se conserva para su propio comensal.
+        Assert.True(envio.MostrarAvisoGenericoEnviosPrevios);
+        Assert.False(await envio.DescartarPendienteDeOtraAtencionAsync(m5.ClaveComensal)); // nunca descarta
+        Assert.False(envio.MostrarAvisoGenericoEnviosPrevios); // aviso oculto solo para el comensal actual
+        Assert.Single(envio.PendientesDeOtrasAtenciones); // el pendiente de mesa 5 se conserva
+        Assert.NotNull(await almacen.LeerAsync(EnvioPedidoState.ClaveEnvioDe(m5)));
         Assert.Equal(1, postsEnServidor);
         Assert.Equal(registradoAntesDeCaida ? 1 : 0, pedidosRegistradosEnMesa5); // nunca se crea ni duplica!
     }
