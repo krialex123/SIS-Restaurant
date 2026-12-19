@@ -38,3 +38,14 @@ public sealed class SesionPedidoInvalidaException(EstadoSesionMesa estado, strin
 {
     public EstadoSesionMesa Estado { get; } = estado;
 }
+
+/// <summary>
+/// La paginación de <c>GET /api/v1/public/pedidos</c> se interrumpió antes de recuperar todas las páginas.
+/// La interfaz no debe mostrar importes parciales como definitivos.
+/// </summary>
+public sealed class ListadoPedidosIncompletoException(int paginasLeidas, int pedidosParciales, string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna)
+{
+    public int PaginasLeidas { get; } = paginasLeidas;
+    public int PedidosParciales { get; } = pedidosParciales;
+}

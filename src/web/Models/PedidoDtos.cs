@@ -30,6 +30,9 @@ public enum EstadoPedido
     Finalizado,
     Rechazado,
     Cancelado,
+
+    /// <summary>Estado devuelto por el servidor no reconocido o ausente: requiere verificación con caja.</summary>
+    Desconocido,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EstadoPago>))]
@@ -40,6 +43,9 @@ public enum EstadoPago
 
     /// <summary>Caja registró el cobro.</summary>
     Pagado,
+
+    /// <summary>Estado de pago no reconocido o ausente: no se suma a totales hasta confirmar con caja.</summary>
+    Desconocido,
 }
 
 /// <summary>
@@ -95,10 +101,18 @@ public sealed record PedidoDto(
     public bool EsFinal => Estado is EstadoPedido.Rechazado or EstadoPedido.Cancelado or EstadoPedido.Finalizado
                            || (Estado == EstadoPedido.Entregado && EstadoPago == EstadoPago.Pagado);
 
-    /// <summary>Se puede cobrar: no fue rechazado ni cancelado y todavía no se pagó.</summary>
+    /// <summary>Algún estado operativo o de pago no fue reconocido por la app: requiere verificación con caja.</summary>
     [JsonIgnore]
-    public bool PendienteDePago => Estado is not (EstadoPedido.Rechazado or EstadoPedido.Cancelado)
+    public bool TieneEstadoDesconocido => Estado == EstadoPedido.Desconocido || EstadoPago == EstadoPago.Desconocido;
+
+    /// <summary>Se puede cobrar: estado operativo conocido (ni rechazado ni cancelado) y pago confirmado como pendiente en caja.</summary>
+    [JsonIgnore]
+    public bool PendienteDePago => Estado is not (EstadoPedido.Rechazado or EstadoPedido.Cancelado or EstadoPedido.Desconocido)
                                    && EstadoPago == EstadoPago.PendienteEnCaja;
+
+    /// <summary>Confirmado como pagado (excluye pedidos con estado operativo desconocido).</summary>
+    [JsonIgnore]
+    public bool ConfirmadoPagado => Estado != EstadoPedido.Desconocido && EstadoPago == EstadoPago.Pagado;
 }
 
 /// <summary>Producto del pedido que cambió en la carta vigente (precio, agotado o ya no publicado).</summary>
@@ -206,13 +220,15 @@ public static class TextosPedido
         EstadoPedido.Finalizado => "Finalizado",
         EstadoPedido.Rechazado => "Rechazado por caja",
         EstadoPedido.Cancelado => "Cancelado",
-        _ => estado.ToString(),
+        EstadoPedido.Desconocido => "Estado en verificación con caja",
+        _ => "Estado en verificación con caja",
     };
 
     public static string Pago(EstadoPago pago, bool esSimulado = true) => pago switch
     {
         EstadoPago.Pagado => esSimulado ? "Pago registrado en caja (DEMO)" : "Pago registrado en caja",
-        _ => "Pendiente · se paga en caja",
+        EstadoPago.PendienteEnCaja => "Pendiente · se paga en caja",
+        _ => "Estado de pago en verificación · consulta con caja",
     };
 
     /// <summary>Texto del pago según el pedido: modalidad del cobro, entregado sin pagar o rechazado/cancelado (no se cobra).</summary>
@@ -221,6 +237,7 @@ public static class TextosPedido
         var sufijo = esSimulado ? " (DEMO)" : "";
         return pedido switch
         {
+            { TieneEstadoDesconocido: true } => "En verificación · consulta con caja antes de pagar o volver a pedir",
             { Estado: EstadoPedido.Rechazado, EstadoPago: EstadoPago.PendienteEnCaja } => "Sin cobro (pedido rechazado)",
             { Estado: EstadoPedido.Cancelado, EstadoPago: EstadoPago.PendienteEnCaja } => "Sin cobro (pedido cancelado)",
             { EstadoPago: EstadoPago.Pagado, ModalidadCobro: ModalidadPago.Individual } => $"Pagado individualmente en caja{sufijo}",

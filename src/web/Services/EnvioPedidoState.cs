@@ -47,6 +47,9 @@ public enum EstadoConsulta
     NoEncontrado,
     SinConexion,
     SesionInvalida,
+
+    /// <summary>La consulta paginada se interrumpió antes de completarse: no se deben mostrar importes parciales como definitivos.</summary>
+    Incompleto,
 }
 
 public sealed record ResultadoConsultaPedido(
@@ -113,7 +116,8 @@ public sealed class EnvioPedidoState(
     MesaState mesa,
     RevalidacionCartaState carta,
     TimeProvider? reloj = null,
-    IAlmacenLocal? almacenLocal = null)
+    IAlmacenLocal? almacenLocal = null,
+    IMesaService? mesas = null)
 {
     /// <summary>Clave del envío pendiente de la entrega 2 (una sola para todo el navegador). Se migra al leerla.</summary>
     public const string ClaveEnvio = "sisweb.envio-pendiente";
@@ -403,7 +407,9 @@ public sealed class EnvioPedidoState(
         await InicializarAsync();
         if (mesa.Contexto is not { TieneSesion: true } contexto)
         {
-            return new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado);
+            return mesa.UltimaInvalidacion is { } motivo
+                ? new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: motivo, Mensaje: mesa.MensajeInvalidacion)
+                : new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado);
         }
 
         try
@@ -415,6 +421,7 @@ public sealed class EnvioPedidoState(
         }
         catch (SesionPedidoInvalidaException ex)
         {
+            await InvalidarSesionPorServidorAsync(contexto, ex.Estado, ex.Message);
             return new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: ex.Estado, Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
@@ -429,7 +436,9 @@ public sealed class EnvioPedidoState(
         await InicializarAsync();
         if (mesa.Contexto is not { TieneSesion: true } contexto)
         {
-            return new ResultadoListaPedidos(EstadoConsulta.NoEncontrado, []);
+            return mesa.UltimaInvalidacion is { } motivo
+                ? new ResultadoListaPedidos(EstadoConsulta.SesionInvalida, [], Sesion: motivo, Mensaje: mesa.MensajeInvalidacion)
+                : new ResultadoListaPedidos(EstadoConsulta.NoEncontrado, []);
         }
 
         try
@@ -439,11 +448,50 @@ public sealed class EnvioPedidoState(
         }
         catch (SesionPedidoInvalidaException ex)
         {
+            await InvalidarSesionPorServidorAsync(contexto, ex.Estado, ex.Message);
             return new ResultadoListaPedidos(EstadoConsulta.SesionInvalida, [], Sesion: ex.Estado, Mensaje: ex.Message);
+        }
+        catch (ListadoPedidosIncompletoException ex)
+        {
+            return new ResultadoListaPedidos(EstadoConsulta.Incompleto, [], Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
             return new ResultadoListaPedidos(EstadoConsulta.SinConexion, []);
+        }
+    }
+
+    /// <summary>
+    /// Invalida inmediatamente la sesión rechazada por el servidor en adaptador, memoria y sessionStorage, limpiando
+    /// el historial visible de esa sesión pero conservando la protección de envíos inciertos (sin reenvíos automáticos).
+    /// </summary>
+    public async Task InvalidarSesionPorServidorAsync(ContextoMesa contexto, EstadoSesionMesa motivo, string mensaje)
+    {
+        mesas?.InvalidarSesion(contexto);
+        var quitados = _misPedidos.RemoveAll(p => p.MesaClave == contexto.Clave
+            && (p.SesionComensalId is null || p.SesionComensalId == contexto.SesionComensalId));
+        if (quitados > 0)
+        {
+            await almacen.IntentarGuardarAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+        }
+
+        if (mesa.Contexto?.ClaveComensal == contexto.ClaveComensal)
+        {
+            await mesa.InvalidarSesionActualAsync(motivo, mensaje, contexto.Token);
+        }
+
+        OnChange?.Invoke();
+    }
+
+    /// <summary>Elimina del caché local los pedidos pertenecientes a atenciones anteriores para que una nueva atención nunca herede datos previos.</summary>
+    public async Task LimpiarHistorialDeOtrasAtencionesAsync(ContextoMesa nuevoContexto)
+    {
+        await InicializarAsync();
+        var quitados = _misPedidos.RemoveAll(p => p.MesaClave != nuevoContexto.Clave);
+        if (quitados > 0)
+        {
+            await almacen.IntentarGuardarAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+            OnChange?.Invoke();
         }
     }
 
@@ -529,14 +577,15 @@ public sealed class EnvioPedidoState(
                     Mensaje: respuesta.Mensaje ?? "La carta cambió. Revisa tu pedido y vuelve a confirmar.");
 
             case EstadoEnvio.SesionInvalida:
-                await DescartarPendienteAsync(envio);
-                return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
-                    Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
-
             case EstadoEnvio.NoAutorizado:
+            {
                 await DescartarPendienteAsync(envio);
+                var motivoSesion = respuesta.Sesion ?? EstadoSesionMesa.Vencida;
+                var mensajeSesion = respuesta.Mensaje ?? MensajesQr.Sesion(motivoSesion);
+                await InvalidarSesionPorServidorAsync(envio.Contexto, motivoSesion, mensajeSesion);
                 return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
-                    Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
+                    Mensaje: mensajeSesion);
+            }
 
             case EstadoEnvio.ErrorAlmacenamiento:
             {

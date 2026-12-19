@@ -44,16 +44,12 @@ public sealed class CatalogoServiceApi(
     private async Task<CartaDto> ConsultarAsync(Guid sucursalId, string token, CancellationToken ct)
     {
         using var respuesta = await http.PostAsJsonAsync(Ruta, new SolicitudQrApi(token), JsonOpciones, ct);
-        if (respuesta.StatusCode == HttpStatusCode.Gone)
+        if (respuesta.StatusCode is HttpStatusCode.Gone or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            or HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
         {
             _cache.Remove((sucursalId, token));
-            throw new SesionPedidoInvalidaException(EstadoSesionMesa.QrRevocado, MensajesQr.Sesion(EstadoSesionMesa.QrRevocado));
-        }
-
-        if (respuesta.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
-        {
-            _cache.Remove((sucursalId, token));
-            throw new SesionPedidoInvalidaException(EstadoSesionMesa.OtraMesa, MensajesQr.Sesion(EstadoSesionMesa.OtraMesa));
+            var (estado, mensaje) = await ErrorSesionApi.InterpretarAsync(respuesta, ct);
+            throw new SesionPedidoInvalidaException(estado, mensaje);
         }
 
         respuesta.EnsureSuccessStatusCode();

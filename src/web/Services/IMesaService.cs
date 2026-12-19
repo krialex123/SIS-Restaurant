@@ -17,4 +17,10 @@ public interface IMesaService
 
     /// <summary>Comprueba que la sesión y el comensal enviados correspondan a la atención vigente de esa mesa.</summary>
     Task<EstadoSesionMesa> VerificarSesionAsync(ContextoMesa contexto, Guid sesionComensalId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Invalida inmediatamente una sesión rechazada por el servidor (401/403/410) antes de su vencimiento local,
+    /// para no reutilizar ese token ni esa identidad en futuras llamadas.
+    /// </summary>
+    void InvalidarSesion(ContextoMesa contexto) { }
 }

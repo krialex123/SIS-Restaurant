@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SisRestaurant.Web.Models;
 
 namespace SisRestaurant.Web.Services;
@@ -53,7 +54,7 @@ public static class AdaptadoresWeb
                     return ctx is not null && ctx.SucursalId == sucursalId ? ctx.Token : null;
                 },
                 sp.GetRequiredService<TimeProvider>()));
-            services.AddScoped<IPedidoService>(_ => new PedidoServiceApi(new HttpClient { BaseAddress = apiBase }));
+            services.AddScoped<IPedidoService>(sp => new PedidoServiceApi(new HttpClient { BaseAddress = apiBase }, sp.GetService<ILogger<PedidoServiceApi>>()));
         }
         else
         {
@@ -95,7 +96,8 @@ public static class AdaptadoresWeb
             sp.GetRequiredService<MesaState>(),
             sp.GetRequiredService<RevalidacionCartaState>(),
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetService<IAlmacenLocal>()));
+            sp.GetService<IAlmacenLocal>(),
+            sp.GetService<IMesaService>()));
 
         // Actualización automática de disponibilidad: aviso inmediato si hay canal y consulta periódica de respaldo.
         var intervalo = int.TryParse(config["IntervaloDisponibilidadSegundos"], out var segundosDisponibilidad) && segundosDisponibilidad > 0

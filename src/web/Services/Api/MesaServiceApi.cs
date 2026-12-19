@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using SisRestaurant.Web.Models;
 
@@ -11,8 +13,9 @@ namespace SisRestaurant.Web.Services;
 /// <item><c>POST /api/v1/public/mesa/validar</c>: valida el QR y devuelve sede, salón y número.</item>
 /// <item><c>POST /api/v1/public/mesa/sesion</c>: abre o reutiliza la sesión del comensal y obtiene el Bearer (<see cref="ContextoMesa.TokenComensal"/>).</item>
 /// </list>
-/// El token del QR nunca se usa como credencial de pedidos. Si ya existe una sesión vigente en esta pestaña para el mismo QR,
-/// se reutiliza para nuevas rondas sin crear otra sesión de comensal.
+/// El token del QR nunca se usa como credencial de pedidos. Si el servidor invalida una sesión antes de su vencimiento local
+/// (401/403/410), <see cref="InvalidarSesion"/> la elimina de caché y registra su huella para no reutilizar jamás un token
+/// rechazado; al volver a escanear un QR válido se solicita una sesión nueva al servidor.
 /// </summary>
 public sealed class MesaServiceApi(
     HttpClient http,
@@ -26,6 +29,26 @@ public sealed class MesaServiceApi(
 
     private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
     private readonly Dictionary<string, ContextoMesa> _sesiones = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _tokensRechazadosHash = new(StringComparer.Ordinal);
+    private readonly HashSet<IdentidadComensal> _identidadesRechazadas = [];
+
+    public void InvalidarSesion(ContextoMesa contexto)
+    {
+        if (!string.IsNullOrWhiteSpace(contexto.Token))
+        {
+            _sesiones.Remove(contexto.Token.Trim().ToLowerInvariant());
+        }
+
+        if (!string.IsNullOrWhiteSpace(contexto.TokenComensal))
+        {
+            _tokensRechazadosHash.Add(Huella(contexto.TokenComensal));
+        }
+
+        if (contexto.Identidad is { } identidad)
+        {
+            _identidadesRechazadas.Add(identidad);
+        }
+    }
 
     public async Task<ResultadoValidacionMesa> ValidarAsync(
         string? token,
@@ -42,21 +65,15 @@ public sealed class MesaServiceApi(
         try
         {
             using var respValidar = await http.PostAsJsonAsync(RutaValidar, new SolicitudQrApi(limpio), JsonOpciones, ct);
-            if (respValidar.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
-            {
-                _sesiones.Remove(limpio);
-                return ResultadoValidacionMesa.Error(EstadoQr.Invalido);
-            }
-
-            if (respValidar.StatusCode == HttpStatusCode.Gone)
-            {
-                _sesiones.Remove(limpio);
-                return ResultadoValidacionMesa.Error(EstadoQr.Revocado);
-            }
-
             if (!respValidar.IsSuccessStatusCode)
             {
-                return ResultadoValidacionMesa.Error(EstadoQr.SinConexion);
+                var estado = await ClasificarErrorQrAsync(respValidar, ct);
+                if (estado != EstadoQr.SinConexion)
+                {
+                    _sesiones.Remove(limpio);
+                }
+
+                return ResultadoValidacionMesa.Error(estado);
             }
 
             mesa = await respValidar.Content.ReadFromJsonAsync<ValidacionMesaApi>(JsonOpciones, ct);
@@ -80,27 +97,15 @@ public sealed class MesaServiceApi(
         try
         {
             using var respSesion = await http.PostAsJsonAsync(RutaSesion, new SolicitudQrApi(limpio), JsonOpciones, ct);
-            if (respSesion.StatusCode == HttpStatusCode.Forbidden)
-            {
-                _sesiones.Remove(limpio);
-                return ResultadoValidacionMesa.Error(EstadoQr.MesaNoHabilitada);
-            }
-
-            if (respSesion.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
-            {
-                _sesiones.Remove(limpio);
-                return ResultadoValidacionMesa.Error(EstadoQr.Invalido);
-            }
-
-            if (respSesion.StatusCode == HttpStatusCode.Gone)
-            {
-                _sesiones.Remove(limpio);
-                return ResultadoValidacionMesa.Error(EstadoQr.Revocado);
-            }
-
             if (!respSesion.IsSuccessStatusCode)
             {
-                return ResultadoValidacionMesa.Error(EstadoQr.SinConexion);
+                var estado = await ClasificarErrorQrAsync(respSesion, ct);
+                if (estado != EstadoQr.SinConexion)
+                {
+                    _sesiones.Remove(limpio);
+                }
+
+                return ResultadoValidacionMesa.Error(estado);
             }
 
             var sesion = await respSesion.Content.ReadFromJsonAsync<SesionComensalApi>(JsonOpciones, ct);
@@ -108,6 +113,12 @@ public sealed class MesaServiceApi(
                 || string.IsNullOrWhiteSpace(sesion.Token))
             {
                 return ResultadoValidacionMesa.Error(EstadoQr.SinConexion);
+            }
+
+            // Nunca aceptar ni reutilizar un token previamente rechazado por el servidor.
+            if (_tokensRechazadosHash.Contains(Huella(sesion.Token)))
+            {
+                return ResultadoValidacionMesa.Error(EstadoQr.Vencido);
             }
 
             var vence = sesion.VenceUtc <= mesa.VenceUtc ? sesion.VenceUtc : mesa.VenceUtc;
@@ -140,6 +151,11 @@ public sealed class MesaServiceApi(
             return Task.FromResult(EstadoSesionMesa.SinSesion);
         }
 
+        if (EsRechazada(contexto))
+        {
+            return Task.FromResult(EstadoSesionMesa.Vencida);
+        }
+
         if (contexto.SesionComensalId != sesionComensalId)
         {
             return Task.FromResult(EstadoSesionMesa.ComensalNoRegistrado);
@@ -161,6 +177,11 @@ public sealed class MesaServiceApi(
             return null;
         }
 
+        if (EsRechazada(candidata) || (anterior is not null && _identidadesRechazadas.Contains(anterior)))
+        {
+            return null;
+        }
+
         if (!candidata.Vigente(ahora) || candidata.SucursalId != mesa.SucursalId || candidata.MesaId != mesa.MesaId)
         {
             return null;
@@ -175,10 +196,36 @@ public sealed class MesaServiceApi(
         return candidata with { Sede = mesa.Sede, Salon = mesa.Salon, Numero = mesa.Numero };
     }
 
+    private bool EsRechazada(ContextoMesa contexto)
+        => (!string.IsNullOrWhiteSpace(contexto.TokenComensal) && _tokensRechazadosHash.Contains(Huella(contexto.TokenComensal)))
+           || (contexto.Identidad is { } id && _identidadesRechazadas.Contains(id));
+
+    private static string Huella(string valor)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(valor)));
+
+    private static async Task<EstadoQr> ClasificarErrorQrAsync(HttpResponseMessage respuesta, CancellationToken ct)
+    {
+        string? codigo = null;
+        try
+        {
+            var err = await respuesta.Content.ReadFromJsonAsync<ErrorCodigoApi>(JsonOpciones, ct);
+            codigo = err?.Codigo?.Trim().ToLowerInvariant();
+        }
+        catch (JsonException)
+        {
+        }
+        catch (NotSupportedException)
+        {
+        }
+
+        return ErrorSesionApi.ClasificarQr(respuesta.StatusCode, codigo);
+    }
+
     private static bool EsErrorDeRed(Exception ex, CancellationToken ct)
         => ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 
     private sealed record SolicitudQrApi(string Token);
+    private sealed record ErrorCodigoApi(string? Codigo);
 
     private sealed record ValidacionMesaApi(
         string Token,

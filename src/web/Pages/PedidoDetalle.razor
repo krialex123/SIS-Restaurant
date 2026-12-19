@@ -8,7 +8,18 @@
 
 <PageTitle>Mi pedido · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is null)
+@if (_estado == EstadoConsulta.SesionInvalida || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple">
+        <a class="volver" href="">← Inicio</a>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(_mensajeSesion ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is null)
 {
     <SinMesa />
 }
@@ -75,6 +86,13 @@ else
             <div class="aviso bloqueo rechazo" role="alert">
                 <b>🚫 Pedido cancelado</b>
                 <p>Este pedido fue cancelado y no se cobrará. Puedes volver a pedir desde la carta.</p>
+            </div>
+        }
+        else if (p.TieneEstadoDesconocido)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>⚠️ Estado en verificación con caja</b>
+                <p>Recibimos un estado no reconocido para este pedido. Por seguridad, no asumimos su estado ni su cobro: consulta con caja antes de pagar o volver a pedir.</p>
             </div>
         }
         else
@@ -157,6 +175,7 @@ else
         if (r.Estado == EstadoConsulta.SesionInvalida)
         {
             _pedido = null;
+            _cts?.Cancel();
         }
         else if (r.Pedido is not null)
         {

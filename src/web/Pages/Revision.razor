@@ -6,7 +6,19 @@
 
 <PageTitle>Revisión final · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is not { } mesa)
+@if (_sesionError is not null || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple revision">
+        <a class="volver" href="">← Inicio</a>
+        <h1>Revisión final 🧾</h1>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(_sesionError ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><button type="button" class="btn" @onclick="VolverAEscanearAsync">Volver a escanear el QR</button></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is not { } mesa)
 {
     <SinMesa />
 }

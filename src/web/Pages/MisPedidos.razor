@@ -5,7 +5,19 @@
 
 <PageTitle>Mis pedidos · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is not { } mesa)
+@if (_estado == EstadoConsulta.SesionInvalida || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple">
+        <a class="volver" href="">← Inicio</a>
+        <h1>Mis pedidos 📋</h1>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(_mensajeSesion ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is not { } mesa)
 {
     <SinMesa />
 }
@@ -48,13 +60,26 @@ else
                 <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
             </div>
         }
+        else if (_estado == EstadoConsulta.Incompleto)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>📡 No pudimos cargar todos tus pedidos</b>
+                <p>@(_mensajeSesion ?? "Se interrumpió la conexión al recuperar el historial completo. Para evitar importes incompletos, los totales no se muestran hasta completar la consulta.")</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="CargarAsync">Reintentar carga completa</button></div>
+            </div>
+        }
         else if (_lista is { Count: > 0 } lista)
         {
             var pendiente = lista.Where(p => p.PendienteDePago).Sum(p => p.Total);
-            var pagado = lista.Where(p => p.EstadoPago == EstadoPago.Pagado).Sum(p => p.Total);
+            var pagado = lista.Where(p => p.ConfirmadoPagado).Sum(p => p.Total);
+            var enVerificacion = lista.Count(p => p.TieneEstadoDesconocido);
             <div class="resumen cuenta-atencion" aria-label="Tu cuenta en esta atención">
                 <div class="resumen-fila"><span>Pendiente de pago</span><b class="num">@Moneda.Formato(pendiente)</b></div>
                 <div class="resumen-fila"><span>Pagado</span><b>@Moneda.Formato(pagado)</b></div>
+                @if (enVerificacion > 0)
+                {
+                    <p class="aviso bloqueo" role="alert">⚠️ Tienes @enVerificacion @(enVerificacion == 1 ? "pedido" : "pedidos") con estado en verificación con caja. Sus importes no se incluyen en estos totales hasta confirmarlos con caja.</p>
+                }
                 <div class="help">Se paga en caja: individual, en una cuenta agrupada o con la mesa completa. El pago en línea estará disponible más adelante.</div>
             </div>
             <div class="lista-pedidos">
@@ -115,7 +140,7 @@ else
         var r = await Envio.ListarAsync();
         _estado = r.Estado;
         _mensajeSesion = r.Mensaje;
-        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida ? null : r.Pedidos;
+        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida or EstadoConsulta.Incompleto ? null : r.Pedidos;
     }
 
     private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();

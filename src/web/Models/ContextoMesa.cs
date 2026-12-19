@@ -114,6 +114,9 @@ public enum EstadoSesionMesa
     /// <summary>El comensal no pertenece a la atención.</summary>
     ComensalNoRegistrado,
 
+    /// <summary>La mesa está temporalmente bloqueada o aún no tiene una atención habilitada para pedir.</summary>
+    MesaNoHabilitada,
+
     /// <summary>Contexto sin sesión de mesa o sin comensal (por ejemplo, guardado por la entrega 1).</summary>
     SinSesion,
 }

@@ -40,6 +40,7 @@ public static class MensajesQr
         EstadoSesionMesa.QrRevocado => "Este QR ya no está activo. Escanea el QR que está ahora en la mesa o pide ayuda al personal. Tu pedido no se registró.",
         EstadoSesionMesa.Vencida => "Tu sesión de mesa venció. Vuelve a escanear el QR para seguir. Tu pedido no se registró.",
         EstadoSesionMesa.AtencionCerrada => "La atención de esta mesa ya se cerró. Escanea de nuevo el QR para empezar una nueva atención. Tu pedido no se registró.",
+        EstadoSesionMesa.MesaNoHabilitada => "Esta mesa está temporalmente bloqueada o no habilitada para pedir. Consulta al personal y vuelve a intentarlo.",
         EstadoSesionMesa.Vigente => "",
         _ => "Tu sesión no corresponde a la atención vigente de esta mesa. Vuelve a escanear el QR. Tu pedido no se registró.",
     };
