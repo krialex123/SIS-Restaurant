@@ -1,5 +1,28 @@
 # AVANCE — Aplicación web (Integrante 3)
 
+## Fase 2 · Entrega 3 — De la carta al pedido real (`feature/fase-02-web-entrega-3`)
+
+Integra `src/web` con los endpoints públicos reales de `src/api` en `main` (PR #36, #37 y #38, commit base `74b7b6c`), manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
+
+### 1. Adaptadores HTTP reales (`Modo = Api`)
+- **`MesaServiceApi`:** encadena `POST /api/v1/public/mesa/validar` y `POST /api/v1/public/mesa/sesion`. Conserva `sesionMesaId`, `sesionComensalId`, `TokenComensal` (Bearer) y `venceUtc` solo en `sessionStorage` (nunca en `localStorage`). Reutiliza la sesión vigente del mismo comensal para rondas sucesivas y nunca crea otra al refrescar la carta. Maneja `400/404 qr_invalido`, `410 qr_revocado` y `403 mesa_no_habilitada`.
+- **`CatalogoServiceApi`:** migrado a `POST /api/v1/public/carta/mesa` enviando `{"token":"<QR>"}` (sustituye `GET /carta` de demo). Lee `version` como `long`, moneda, categorías, productos y disponibilidad por sede; ante `410`/`400`/`404` detiene consultas y pide reescanear.
+- **`PedidoServiceApi`:** implementa `POST /api/v1/public/pedidos`, `GET /api/v1/public/pedidos/{id}` y `GET /api/v1/public/pedidos?pagina=1&limite=50` usando únicamente `Authorization: Bearer <TokenComensal>` (nunca el QR). Valida y combina líneas idénticas, envía `Idempotency-Key` en GUID formato `D`, maneja `201`, `200`, `409 carta_cambiada`, `409 conflicto_idempotencia`, `400/422`, `401/403/410` y propaga `503`/red como `HttpRequestException` para reintento seguro con idéntica clave.
+- **`AdaptadoresWeb`:** `Modo = Api` registra los 3 adaptadores reales (`EstadoIntegracion.TodoReal = true`); `Modo = Simulado` mantiene la simulación local claramente identificada como DEMO.
+
+### 2. Comportamiento, estados y UX
+- **Estados terminales y pago:** se agregaron `EstadoPedido.Cancelado` y `EstadoPedido.Finalizado` (alineados con `src/api`). El seguimiento cada 10 s evita solapamientos (`_consultando`), se detiene al salir (`IAsyncDisposable`) o en estado terminal, y mantiene visible la diferencia entre aceptado/entregado y pagado (`Entregado · pago pendiente en caja`).
+- **Productos bloqueados:** `TarjetaProducto` desactiva Agregar y muestra «Este plato ya no está disponible».
+- **UI honesta según modo:** en `Modo = Api` desaparecen las etiquetas `DEMO` en cabecera, revisión, botón de confirmación, detalle y «Mis pedidos».
+
+### 3. Pruebas y evidencias
+- **Build Release:** 0 advertencias, 0 errores (`dotnet build POS-CAFETERIA-G.slnx -c Release -p:EnableWindowsTargeting=true --no-incremental`).
+- **Pruebas automatizadas:** **372 / 372 en verde** (`SisRestaurant.Web.Tests`: **239/239**, incluyendo 16 pruebas nuevas en `EntregaTresApiTests.cs`; `SisRestaurant.Api.Tests`: **24/24**; `PosCafeteria.Tests`: **109/109**).
+- **Prueba real en Chromium (`Modo = Api` contra `http://localhost:5205` con CORS):** 10 capturas optimizadas (móvil `390x844` y escritorio `1280x800`, 98 KB – 260 KB) y log con 0 errores de consola en `src/web/docs/evidencias/entrega-3/`.
+- **Pendiente de entorno real:** pruebas contra API + MySQL vivo, caja POS autorizada y escaneo QR desde celular por HTTPS (no hay servidor MySQL ni entorno HTTPS/POS en el contenedor de desarrollo; desbloquea Alexander / entorno de pruebas).
+
+---
+
 ## Fase 2 · Entrega 2 — Tercera revisión técnica del PR #32
 
 Cierra los 4 puntos técnicos de la tercera revisión sobre `39ee678` (manteniendo 0 cambios fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`).

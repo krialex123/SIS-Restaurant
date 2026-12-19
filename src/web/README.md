@@ -1,4 +1,38 @@
-# SisRestaurant.Web — Aplicación web (Fase 2 · Entrega 2: pedidos, con la revisión del PR #32)
+# SisRestaurant.Web — Aplicación web (Fase 2 · Entrega 3: de la carta al pedido real)
+
+Blazor WebAssembly (`net10.0`) para que el cliente escanee el QR de su mesa, consulte la carta vigente de **su sede**, arme el carrito, confirme su pedido con idempotencia y haga seguimiento en «Mis pedidos» desde el celular o la PC.
+
+## Modos de ejecución (`wwwroot/appsettings.json`)
+
+| Modo | Configuración | Qué usa | Cuándo usarlo |
+|---|---|---|---|
+| **API real (`Api`)** | `"Modo": "Api"`, `"ApiBaseUrl": "http://localhost:5205"` | `MesaServiceApi`, `CatalogoServiceApi`, `PedidoServiceApi` contra `/api/v1/public/*` | Integración real con `SisRestaurant.Api` y MySQL (PR #36, #37 y #38 en `main`). Si el servidor no responde, informa el error sin inventar pedidos, estados ni cobros. |
+| **Simulado (`Simulado`, por defecto)** | `"Modo": "Simulado"` | `MesaServiceSimulado`, `CatalogoServiceSimulado`, `PedidoServiceSimulado` | Pruebas locales sin MySQL ni API; claramente identificado como `DEMO` en la interfaz. |
+
+### Inicio local (API + Web)
+1. Levantar la API en `http://localhost:5205` (con MySQL, `Pedidos:Habilitados=true` y CORS permitiendo `http://localhost:5080`):
+   ```bash
+   dotnet run --project src/api/SisRestaurant.Api.csproj --urls http://localhost:5205
+   ```
+2. Configurar `src/web/wwwroot/appsettings.json` con `"Modo": "Api"` y `"ApiBaseUrl": "http://localhost:5205"`, y levantar la web en `http://localhost:5080`:
+   ```bash
+   dotnet run --project src/web/SisRestaurant.Web.csproj --urls http://localhost:5080
+   ```
+3. Entrar con `http://localhost:5080/mesa/<token-qr-64-hex>` (en modo `Simulado`, usar `/mesa/demo-m01` o la pantalla de inicio).
+
+### Endpoints públicos consumidos en `Modo = Api`
+- `POST /api/v1/public/mesa/validar` — valida el QR y muestra sede, salón y número (`400/404 qr_invalido`, `410 qr_revocado`).
+- `POST /api/v1/public/mesa/sesion` — abre/reutiliza la sesión de comensal y obtiene el Bearer (`TokenComensal`, distinto del QR; `403 mesa_no_habilitada` pide consultar al personal).
+- `POST /api/v1/public/carta/mesa` — carta propia de la sede del QR con `version` (`long`), moneda, categorías, productos y disponibilidad (sustituye `GET /carta` de demo; no crea sesiones).
+- `POST /api/v1/public/pedidos` — `Authorization: Bearer <token de comensal>` + `Idempotency-Key` (GUID formato `D`, persistida antes de enviar). Combina líneas idénticas, valida 1..100 líneas, 1..20 unidades/línea, <=140 caracteres y `medioPago = "caja"`. Maneja `201`, `200` (reintento idempotente), `409 carta_cambiada`, `409 conflicto_idempotencia`, `400/422`, `401/403/410` y `503`/red.
+- `GET /api/v1/public/pedidos/{id}` — detalle propio con seguimiento cada 10 s sin solicitudes solapadas; se detiene al salir (`IAsyncDisposable`) o en estado terminal (`Rechazado`, `Cancelado`, `Finalizado`, `Entregado + Pagado`). Aceptado y pagado se muestran siempre por separado.
+- `GET /api/v1/public/pedidos?pagina=1&limite=50` — historial propio recientes primero, deduplicado por `id`; arreglo vacío `[]` es válido.
+
+> Ver auditoría completa de contratos, matriz de validación, evidencias y hallazgos en `src/web/docs/CONTRATOS-PR32.md` y `src/web/AVANCE.md`.
+
+---
+
+## Referencia anterior (Entregas 1 y 2)
 
 Blazor WebAssembly (net10.0) para que el cliente entre por el QR de su mesa, vea la carta de **su sede** desde el celular o la PC y arme el carrito.
 Desde la entrega 2 el carrito pasa por una **revisión final**, se **envía** con clave de reintento y se **sigue** en «Mis pedidos». El servidor de pedidos es **simulado dentro del navegador**: no se crea ningún pedido, venta ni pago real y nada llega al POS. Cocina queda para la entrega 4 (opcional).
