@@ -4,6 +4,7 @@
 @inject NavigationManager Nav
 @inject ToastState Toast
 @inject IJSRuntime JS
+@inject EstadoIntegracion Integracion
 
 <PageTitle>Mi pedido · SIS-Restaurant</PageTitle>
 
@@ -49,7 +50,7 @@ else
             <div class="resumen-fila"><span>Hora</span><b>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</b></div>
             <div class="resumen-fila"><span>Mesa</span><b>@p.Sede · Mesa @p.MesaNumero.ToString("D2")</b></div>
             <div class="resumen-fila"><span>Importe validado</span><b class="num">@Moneda.Formato(p.Total)</b></div>
-            <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</b></div>
+            <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p, Integracion.PedidosSimulados)</b></div>
             @if (p.CobroNumero is not null)
             {
                 <div class="resumen-fila"><span>Cobro</span><b>@p.CobroNumero · @ModalidadesPago.Etiqueta(p.ModalidadCobro!.Value)@if (p.PagadoUtc is { } pagado){<span> · @pagado.ToLocalTime().ToString("HH:mm")</span>}</b></div>
@@ -67,6 +68,13 @@ else
                     <button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Editar una copia del carrito</button>
                 </div>
                 @if (!Carrito.Vacio){<p class="help">Tu carrito ya tiene productos: envíalo o vacíalo antes de copiar.</p>}
+            </div>
+        }
+        else if (p.Estado == EstadoPedido.Cancelado)
+        {
+            <div class="aviso bloqueo rechazo" role="alert">
+                <b>🚫 Pedido cancelado</b>
+                <p>Este pedido fue cancelado y no se cobrará. Puedes volver a pedir desde la carta.</p>
             </div>
         }
         else
@@ -102,7 +110,10 @@ else
             @if (p.Estado != EstadoPedido.Rechazado){<button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Volver a pedir</button>}
             <a class="btn" href="carta">Volver a la carta</a>
         </div>
-        <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: estados simulados en este navegador. No llegó a caja ni hubo pago real.</div>
+        @if (Integracion.PedidosSimulados)
+        {
+            <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: estados simulados en este navegador. No llegó a caja ni hubo pago real.</div>
+        }
     </div>
 }
 
@@ -115,6 +126,7 @@ else
     private string? _mensajeSesion;
     private bool _sinConexion;
     private bool _copiando;
+    private bool _consultando;
     private DateTime? _actualizado;
     private CancellationTokenSource? _cts;
 
@@ -130,6 +142,14 @@ else
 
     private async Task ConsultarAsync()
     {
+        if (_consultando)
+        {
+            return;
+        }
+
+        _consultando = true;
+        try
+        {
         var r = await Envio.ConsultarAsync(Id);
         _estado = r.Estado;
         _mensajeSesion = r.Mensaje;
@@ -145,6 +165,11 @@ else
         }
 
         StateHasChanged();
+        }
+        finally
+        {
+            _consultando = false;
+        }
     }
 
     /// <summary>Consulta cada 10 s con la pantalla visible; se detiene al finalizar el pedido o al salir.</summary>

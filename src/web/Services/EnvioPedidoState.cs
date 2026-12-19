@@ -339,7 +339,7 @@ public sealed class EnvioPedidoState(
                 Lineas: carrito.LineasParaEnviar());
 
             // La clave se guarda ANTES de enviar y se comprueba que quedó guardada. Si no, no se envía.
-            var envio = new EnvioPendiente(Guid.NewGuid().ToString(), contexto, solicitud, _reloj.GetUtcNow(), 0);
+            var envio = new EnvioPendiente(Guid.NewGuid().ToString("D"), contexto, solicitud, _reloj.GetUtcNow(), 0);
             if (!await PersistirPendienteAsync(envio))
             {
                 AlmacenNoDisponible = true;
@@ -548,6 +548,11 @@ public sealed class EnvioPedidoState(
                 return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion,
                     Mensaje: respuesta.Mensaje ?? "No pudimos guardar tu pedido. Puedes reintentar con la misma referencia sin duplicar.");
             }
+
+            case EstadoEnvio.ConflictoIdempotencia:
+                await DescartarPendienteAsync(envio);
+                return new ResultadoConfirmacion(EstadoConfirmacion.Rechazado,
+                    Mensaje: respuesta.Mensaje ?? "Esa referencia ya corresponde a otro envío. Consulta «Mis pedidos» o verifica con caja antes de generar otra operación.");
 
             case EstadoEnvio.RestauranteNoDisponible:
                 await DescartarPendienteAsync(envio);

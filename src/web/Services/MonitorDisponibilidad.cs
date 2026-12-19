@@ -125,9 +125,20 @@ public sealed class MonitorDisponibilidad : IAsyncDisposable
             try
             {
                 await Task.Delay(Intervalo, _reloj, ct);
+                if (_revalidacion.Estado == EstadoCarta.SesionInvalida)
+                {
+                    Detener();
+                    return;
+                }
+
                 if (PantallaVisible is null || await PantallaVisible())
                 {
                     await RevisarAhoraAsync(ct);
+                    if (_revalidacion.Estado == EstadoCarta.SesionInvalida)
+                    {
+                        Detener();
+                        return;
+                    }
                 }
             }
             catch (OperationCanceledException)

@@ -3,16 +3,15 @@ using System.Text.Json.Serialization;
 namespace SisRestaurant.Web.Models;
 
 /// <summary>
-/// Contexto autorizado de la mesa tras leer el QR. Separa dos cosas (revisión del PR #32):
+/// Contexto autorizado de la mesa tras leer el QR. Separa tres cosas:
 /// <list type="bullet">
 /// <item><b>Identidad permanente de la mesa</b>: <see cref="SucursalId"/> + <see cref="SalonId"/> + <see cref="MesaId"/>
 /// (<see cref="ClaveMesa"/>). Dos sedes o dos salones pueden tener una «mesa 5»: el número solo se muestra.</item>
 /// <item><b>Sesión temporal de atención</b>: <see cref="SesionMesaId"/> (la comparten todos los comensales de la misma atención)
 /// y <see cref="SesionComensalId"/> (identifica a cada celular dentro de esa atención).</item>
+/// <item><b>Credencial del comensal</b>: <see cref="TokenComensal"/> (Bearer emitido por <c>POST /api/v1/public/mesa/sesion</c>),
+/// distinto del <see cref="Token"/> del QR. Solo se guarda en <c>sessionStorage</c>, nunca en <c>localStorage</c>.</item>
 /// </list>
-/// Contexto de mesa usado en la web. En main (PR #34 y #35) ya existen POST /api/v1/public/mesa/validar y POST /api/v1/public/mesa/sesion
-/// (ver src/web/docs/CONTRATOS-PR32.md); en esta rama se genera en <c>MesaServiceSimulado</c>. Los campos de sesión son opcionales
-/// para que un contexto guardado por una entrega anterior siga leyéndose (sin sesión no se puede enviar y se pide volver a escanear).
 /// </summary>
 public sealed record ContextoMesa(
     string Token,
@@ -24,7 +23,8 @@ public sealed record ContextoMesa(
     DateTimeOffset VenceUtc,
     Guid? SesionMesaId = null,
     Guid SalonId = default,
-    Guid? SesionComensalId = null)
+    Guid? SesionComensalId = null,
+    string? TokenComensal = null)
 {
     /// <summary>Identidad permanente de la mesa: sede + salón + mesa. No cambia entre atenciones.</summary>
     [JsonIgnore]
@@ -59,7 +59,6 @@ public sealed record ContextoMesa(
 
     public bool Vigente(DateTimeOffset ahora) => ahora < VenceUtc;
 
-    /// <summary>Código corto para mostrar (no es secreto ni sirve para autorizar).</summary>
     /// <summary>Código corto (4 hex) para mostrar una sesión o comensal sin exponer el identificador completo. Mezcla los 16 bytes para que identificadores parecidos no compartan código.</summary>
     public static string Corto(Guid? id)
     {
@@ -81,7 +80,7 @@ public sealed record ContextoMesa(
 /// <summary>Sesión de mesa + comensal que el celular ya tenía. Se envía al volver a escanear para conservar su identidad.</summary>
 public sealed record IdentidadComensal(Guid SesionMesaId, Guid SesionComensalId);
 
-/// <summary>Resultado de validar el token del QR.</summary>
+/// <summary>Resultado de validar el token del QR y abrir sesión de comensal.</summary>
 public enum EstadoQr
 {
     Valido,
@@ -89,6 +88,7 @@ public enum EstadoQr
     Revocado,
     Vencido,
     SinConexion,
+    MesaNoHabilitada,
 }
 
 /// <summary>
