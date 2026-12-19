@@ -1,13 +1,82 @@
-Prueba real en Chromium (Blazor WebAssembly Modo=Api -> HTTP localhost:5205 con CORS)
-Fecha: 2026-12-19T17:29:52.109Z
-Errores de consola: 0
-(sin errores de consola)
+Recorrido en Chromium (Playwright, headless) · Blazor WebAssembly Release, Modo=Api -> API stub HTTP local en localhost:5205 con CORS
+Commit del recorrido: c5564b0 (código corregido; la bitácora y las capturas se agregan en el commit siguiente)
+Fecha (UTC): 2026-12-19T23:19:54.301Z
+Navegador: 157.0.8103.78
 
-Llamadas HTTP registradas contra http://localhost:5205:
+Preparación: pedidos registrados A=5dc168d9… y B=9f93e717… (códigos QR-5DC168D92E8E, QR-9F93E7173032)
+
+Escenario 1 · Cambio rápido de pedido A -> B (A demorado, llega como Finalizado)
+  [OK]    la consulta de A quedó en curso (GET demorado por la interceptación)
+  [OK]    B se consultó de inmediato al abrirlo mientras A seguía en curso (GET B: 0 -> 1)
+  [OK]    la pantalla muestra el código de B (QR-9F93E7173032)
+  [OK]    tras llegar A como Finalizado, la pantalla sigue mostrando B y no A
+  [OK]    el seguimiento de B no se detuvo por la respuesta finalizada de A
+  [OK]    hubo un poll posterior de B (GET B: 1 -> 2)
+  [OK]    B se actualizó con la nueva respuesta del poll (estado actual: «En preparación
+(estado actual)»)
+  [OK]    0 POST /pedidos durante el escenario 1
+Escenario 1b · A llega con respuesta inválida después de abrir B
+  [OK]    B conserva sus datos y no muestra el aviso de respuesta inválida de A
+  [OK]    B sigue actualizándose tras la respuesta inválida tardía de A (estado actual: «✔ Listo para servir
+(estado actual)»)
+  [OK]    0 POST /pedidos durante el escenario 1b
+
+Escenario 3 · Recuperación ante respuesta inválida en GET /pedidos/{id}
+  [OK]    HTTP 200 con ID distinto del solicitado: se muestra «No pudimos actualizar tu pedido. Vuelve a consultar en un momento.»
+  [OK]    no se muestra el otro pedido devuelto por error
+  [OK]    al volver a consultar con 200 válido, la pantalla se recupera y muestra B
+  [OK]    poll con cuerpo null: se conserva el último estado válido y se indica «pendiente de actualización»
+  [OK]    el detalle de B sigue visible mientras está pendiente de actualización
+  [OK]    el siguiente poll válido quita el aviso y mantiene B
+  [OK]    0 POST /pedidos durante el escenario 3 (solo GET; consultas: 4)
+
+Escenario 2 · Privacidad de avisos en dispositivo compartido (A con envío incierto, luego B en la misma pestaña)
+  [OK]    A envía y queda incierto (503): A ve «Estamos verificando tu pedido»
+  [OK]    el envío pendiente de A quedó guardado en sessionStorage
+  [OK]    B ve el aviso genérico en «Mis pedidos»
+  [OK]    el aviso de B no muestra sede, salón ni mesa
+  [OK]    el aviso de B no muestra la hora del envío de A
+  [OK]    el aviso de B no muestra la referencia ni la atención de A
+  [OK]    ya no aparece el aviso detallado de otra mesa/atención
+  [OK]    en «Revisión» B también ve solo el aviso genérico
+  [OK]    B oculta el aviso genérico
+  [OK]    ocultar el aviso NO borra el envío pendiente de A
+  [OK]    ocultar el aviso generó 0 POST
+  [OK]    B puede hacer su propio pedido (1 POST propio, registrado)
+  [OK]    al volver a la sesión de A, su envío pendiente sigue disponible («Estamos verificando tu pedido»)
+  [OK]    el pendiente de A sigue guardado
+  (POST al volver a la sesión de A: 0; un reintento con la misma clave sería idempotente)
+
+Errores de consola/página: 1 (el 503 de POST /pedidos del escenario 2 es provocado a propósito para dejar incierto el envío de A)
+  consola: Failed to load resource: the server responded with a status of 503 (Service Unavailable)
+Resultado: TODO CORRECTO
+
+Llamadas HTTP que llegaron a la API stub (los GET /pedidos/{id} interceptados por Playwright no llegan al stub):
 1. POST /api/v1/public/mesa/validar
 2. POST /api/v1/public/mesa/sesion
 3. POST /api/v1/public/carta/mesa
 4. POST /api/v1/public/carta/mesa
-5. POST /api/v1/public/pedidos
-6. GET /api/v1/public/pedidos/e0102fe2-d3fc-424b-bb52-3caa4bdade7a
-7. GET /api/v1/public/pedidos?pagina=1&limite=50
+5. POST /api/v1/public/carta/mesa
+6. POST /api/v1/public/pedidos
+7. POST /api/v1/public/carta/mesa
+8. POST /api/v1/public/carta/mesa
+9. POST /api/v1/public/carta/mesa
+10. POST /api/v1/public/pedidos
+11. POST /api/v1/public/carta/mesa
+12. POST /api/v1/public/mesa/validar
+13. POST /api/v1/public/carta/mesa
+14. POST /api/v1/public/carta/mesa
+15. POST /api/v1/public/carta/mesa
+16. POST /api/v1/public/pedidos
+17. POST /api/v1/public/mesa/validar
+18. POST /api/v1/public/mesa/sesion
+19. GET /api/v1/public/pedidos
+20. POST /api/v1/public/carta/mesa
+21. GET /api/v1/public/pedidos
+22. POST /api/v1/public/carta/mesa
+23. POST /api/v1/public/carta/mesa
+24. POST /api/v1/public/carta/mesa
+25. POST /api/v1/public/pedidos
+26. GET /api/v1/public/pedidos
+
+Limitaciones: API stub HTTP local (no es la API real ni MySQL); sin caja POS ni celulares físicos; Modo=Api servido desde la publicación Release sin compresión Brotli. Para simular a B se limpiaron solo las claves de sesión de mesa e identidades de sessionStorage (los envíos pendientes se conservaron); para volver a A se restauró su contexto guardado.
