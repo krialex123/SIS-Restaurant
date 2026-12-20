@@ -34,7 +34,8 @@
    </Style.Triggers>
   </Style>
  </Window.Resources>
- <DockPanel Margin="22,16">
+ <Border Background="#F4F5F7" Padding="22,16">
+ <DockPanel>
   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
     <Button Content="_Actualizar" Click="Actualizar"/>
@@ -173,4 +174,5 @@
    </Border>
   </Grid>
  </DockPanel>
+</Border>
 </Window>

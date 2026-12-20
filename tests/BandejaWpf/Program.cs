@@ -35,10 +35,10 @@ internal static class Program
                     var id = Guid.NewGuid();
                     var estado = mesa == 4 ? "Aceptado" : "Enviado";
                     var datos = new { id, numero = $"QR-0000000000{mesa:00}", mesaNumero = mesa,
-                        salon = "Terraza", registradoUtc = DateTimeOffset.UtcNow.AddMinutes(-mesa),
-                        moneda = "PEN", total = 48, estado, estadoPago = "PendienteEnCaja",
+                        salon = mesa == 12 ? "Principal" : "Terraza", registradoUtc = DateTimeOffset.UtcNow.AddMinutes(mesa == 4 ? -20 : -mesa),
+                        moneda = "PEN", total = mesa == 8 ? 48 : 32, estado, estadoPago = "PendienteEnCaja",
                         comentario = "Traer los platos juntos",
-                        lineas = new[] {
+                        lineas = mesa != 8 ? new[] { new LineaPedidoQr("Lomo saltado", 1, 32, 32, "") } : new[] {
                             new LineaPedidoQr("Lomo saltado", 1, 32, 32, "Sin cebolla"),
                             new LineaPedidoQr("Chicha morada", 2, 8, 16, "") } };
                     cmd.Parameters.Clear();
