@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using CafeDeMamaOliPOS.Bocetos;
-using CafeDeMamaOliPOS.Modelos;
+using PosCafeteria.Dominio;
 
 namespace CafeDeMamaOliPOS;
 

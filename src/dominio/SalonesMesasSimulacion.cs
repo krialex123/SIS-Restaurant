@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace CafeDeMamaOliPOS.Modelos;
+namespace PosCafeteria.Dominio;
 
 public sealed record ColoresEstadoMesa(string BordeHex, string FondoHex, string TextoHex);
 

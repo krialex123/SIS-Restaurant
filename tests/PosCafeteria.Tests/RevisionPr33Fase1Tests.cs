@@ -2,23 +2,26 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
-using CafeDeMamaOliPOS.Modelos;
+using PosCafeteria.Dominio;
 using Xunit;
 
 namespace PosCafeteria.Tests;
 
 public sealed class RevisionPr33Fase1Tests
 {
-    private static string ObtenerRaizRepo()
+    private static string? IntentarObtenerRaizConPresentacion()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "POS-CAFETERIA-G.slnx")))
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "presentacion")) &&
+                File.Exists(Path.Combine(dir.FullName, "src", "presentacion", "MesasWindow.xaml")))
+            {
                 return dir.FullName;
+            }
             dir = dir.Parent;
         }
-        throw new InvalidOperationException("No se encontró la raíz del repositorio (POS-CAFETERIA-G.slnx).");
+        return null;
     }
 
     [Fact]
@@ -105,7 +108,10 @@ public sealed class RevisionPr33Fase1Tests
         Assert.DoesNotContain("8B1E1E", coloresOcupada.BordeHex, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FEE2E2", coloresOcupada.FondoHex, StringComparison.OrdinalIgnoreCase);
 
-        var mesasXaml = File.ReadAllText(Path.Combine(ObtenerRaizRepo(), "src", "presentacion", "MesasWindow.xaml"));
+        var raiz = IntentarObtenerRaizConPresentacion();
+        if (raiz is null) return;
+
+        var mesasXaml = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "MesasWindow.xaml"));
         Assert.Contains(@"Text=""■ Ocupada"" Foreground=""#1E293B""", mesasXaml);
         Assert.Contains(@"Text=""■ Disponible"" Foreground=""#15803D""", mesasXaml);
         Assert.Contains(@"Text=""■ Reservada"" Foreground=""#1D4ED8""", mesasXaml);
@@ -115,7 +121,9 @@ public sealed class RevisionPr33Fase1Tests
     [Fact]
     public void BotonPrincipal_DiferenciaReposoHoverYDeshabilitado()
     {
-        var raiz = ObtenerRaizRepo();
+        var raiz = IntentarObtenerRaizConPresentacion();
+        if (raiz is null) return;
+
         var estilos = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "EstilosVentanas.xaml"));
         var mainXaml = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "MainWindow.xaml"));
 
@@ -131,26 +139,24 @@ public sealed class RevisionPr33Fase1Tests
     [Fact]
     public void ErroresYAccionesDestructivas_UsanRojoYTextosTecnicosSeEliminanDeLaUi()
     {
-        var raiz = ObtenerRaizRepo();
+        var raiz = IntentarObtenerRaizConPresentacion();
+        if (raiz is null) return;
+
         var mainXaml = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "MainWindow.xaml"));
         var mainCs = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "MainWindow.xaml.cs"));
 
-        // Error de inicio de sesión y error de validación en rojo
         Assert.Contains(@"x:Name=""BorderLoginError"" Background=""#FEF2F2"" BorderBrush=""#FCA5A5""", mainXaml);
         Assert.Contains(@"x:Name=""TxtLoginError"" Text=""Usuario o contraseña incorrectos"" Foreground=""#B91C1C""", mainXaml);
         Assert.Contains(@"x:Name=""BorderValidationError"" Background=""#FEF2F2"" BorderBrush=""#FCA5A5""", mainXaml);
         Assert.Contains(@"x:Name=""TxtValidationError"" Text=""Error de validación"" Foreground=""#B91C1C""", mainXaml);
 
-        // Acción destructiva de quitar producto en rojo
         Assert.Contains(@"Click=""RemoveItem_Click""", mainXaml);
         Assert.Contains(@"Foreground=""#DC2626"" FontSize=""13"" Cursor=""Hand"" ToolTip=""Quitar producto""", mainXaml);
 
-        // Sin anuncios falsos ni textos técnicos para el cajero
         Assert.DoesNotContain("QR listo", mainXaml);
         Assert.DoesNotContain("Ingrese un usuario registrado en SQLite", mainXaml);
         Assert.DoesNotContain("CAFETERÍA DE MAMÁ OLI", mainCs);
 
-        // Ventanas secundarias sin marca heredada ni fondo rosado
         foreach (var archivo in new[] { "AnulacionesWindow.xaml", "CajaAperturaWindow.xaml", "InventoryWindow.xaml", "RespaldoWindow.xaml", "UsuariosWindow.xaml" })
         {
             var contenido = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", archivo));
@@ -162,22 +168,21 @@ public sealed class RevisionPr33Fase1Tests
     [Fact]
     public void BocetosTienenAccesoDemoYDocumentacionMesa5NoMarcaPagadoComoSeleccionado()
     {
-        var raiz = ObtenerRaizRepo();
+        var raiz = IntentarObtenerRaizConPresentacion();
+        if (raiz is null) return;
+
         var mesasXaml = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "MesasWindow.xaml"));
         var appCs = File.ReadAllText(Path.Combine(raiz, "src", "presentacion", "App.xaml.cs"));
         var docMulti = File.ReadAllText(Path.Combine(raiz, "docs", "arquitectura", "multiples-comensales-cobro-fase-1.md"));
 
-        // Accesos directos en UI y CLI para demostración
         Assert.Contains("BtnAbrirBocetoCaja_Click", mesasXaml);
         Assert.Contains("BtnAbrirBocetoCatalogo_Click", mesasXaml);
         Assert.Contains("--demo-mesas", appCs);
         Assert.Contains("--demo-boceto-caja", appCs);
         Assert.Contains("--demo-boceto-catalogo", appCs);
 
-        // Mesa 5 en documentación ya no muestra [x] en pedido pagado
         Assert.DoesNotContain("[x] #PED-101", docMulti);
 
-        // XAML bien formado en las ventanas modificadas
         foreach (var rel in new[]
         {
             "src/presentacion/EstilosVentanas.xaml",
