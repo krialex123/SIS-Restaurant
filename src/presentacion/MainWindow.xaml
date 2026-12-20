@@ -360,6 +360,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="PEDIDOS QR" Click="AbrirPedidosQr" Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Consultar y responder pedidos de la carta"/>
                     <Button Content="CAJA" Click="BtnAbrirCajaSqlite_Click" Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Consultar o abrir turno SQLite"/>
                     <Button Content="📊 GERENCIA" Click="BtnOpenGerenciaModal_Click"
                             Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Abrir Panel de Gerencia, Caja, Reportes y Series"/>

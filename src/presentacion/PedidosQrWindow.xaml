@@ -1,0 +1,176 @@
+<Window x:Class="CafeDeMamaOliPOS.PedidosQrWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Pedidos QR · Caja" Width="1060" Height="690" MinWidth="810" MinHeight="540"
+ WindowStartupLocation="CenterOwner" Background="#F4F5F7" Foreground="#182733"
+ FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="#E7EDF1"/>
+   <Setter Property="Foreground" Value="#182733"/>
+   <Setter Property="Padding" Value="16,9"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.83"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Nota" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#526578"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Style.Triggers>
+    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+   </Style.Triggers>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="22,16">
+  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+    <Button Content="_Actualizar" Click="Actualizar"/>
+    <Button Content="_Cerrar" Margin="8,0,0,0" IsCancel="True"/>
+   </StackPanel>
+   <StackPanel>
+    <TextBlock Text="Pedidos QR" FontWeight="Bold" FontSize="26"/>
+    <TextBlock x:Name="Conexion" Style="{StaticResource Nota}"/>
+   </StackPanel>
+  </DockPanel>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="39*"/><ColumnDefinition Width="61*"/></Grid.ColumnDefinitions>
+   <DockPanel Margin="0,0,16,0">
+    <TextBlock DockPanel.Dock="Top" Text="Buscar por mesa, salón o pedido" FontWeight="SemiBold"/>
+    <TextBox x:Name="Buscar" DockPanel.Dock="Top" Margin="0,6,0,10" Padding="9,7"
+        AutomationProperties.Name="Buscar por mesa, salón o pedido" TextChanged="Filtrar"/>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+     <ComboBox x:Name="Filtro" Width="144" SelectedIndex="0" SelectionChanged="CambiarFiltro"
+         AutomationProperties.Name="Filtrar por estado" Padding="6">
+      <ComboBoxItem Content="Todos"/>
+      <ComboBoxItem Content="Por atender"/>
+      <ComboBoxItem Content="En cola"/>
+      <ComboBoxItem Content="Aceptados"/>
+      <ComboBoxItem Content="Rechazados"/>
+      <ComboBoxItem Content="Conflictos"/>
+     </ComboBox>
+     <TextBlock x:Name="Cuenta" TextAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"/>
+    </DockPanel>
+    <Grid>
+     <ListBox x:Name="Lista" BorderThickness="0" Background="Transparent" HorizontalContentAlignment="Stretch"
+         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Seleccionar" AutomationProperties.Name="Pedidos">
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Background" Value="White"/>
+        <Setter Property="BorderBrush" Value="#DFE5EB"/>
+        <Setter Property="Template">
+         <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+           <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" Background="{TemplateBinding Background}"
+               CornerRadius="9" Margin="0,0,3,7" Padding="12"><ContentPresenter/></Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="#82BDB2"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+             <Setter Property="Background" Value="#E9F8F4"/><Setter Property="BorderBrush" Value="#087968"/>
+            </Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </Setter.Value>
+        </Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+       <DataTemplate>
+        <StackPanel>
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding Fecha}" FontSize="12" Foreground="#526578"/>
+          <TextBlock Text="{Binding Ubicacion}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+         </DockPanel>
+         <TextBlock Text="{Binding Numero}" Style="{StaticResource Nota}" Margin="0,3,0,8"/>
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding Importe}" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding Situacion}" TextWrapping="Wrap" FontWeight="SemiBold">
+           <TextBlock.Style>
+            <Style TargetType="TextBlock">
+             <Setter Property="Foreground" Value="#086554"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Pendiente}" Value="True"><Setter Property="Foreground" Value="#905300"/></DataTrigger>
+              <DataTrigger Binding="{Binding Estado}" Value="Rechazado"><Setter Property="Foreground" Value="#AB2432"/></DataTrigger>
+              <DataTrigger Binding="{Binding Resultado}" Value="conflicto"><Setter Property="Foreground" Value="#AB2432"/></DataTrigger>
+             </Style.Triggers>
+            </Style>
+           </TextBlock.Style>
+          </TextBlock>
+         </DockPanel>
+        </StackPanel>
+       </DataTemplate>
+      </ListBox.ItemTemplate>
+     </ListBox>
+     <TextBlock x:Name="Vacio" VerticalAlignment="Center" HorizontalAlignment="Center" Style="{StaticResource Nota}"/>
+    </Grid>
+   </DockPanel>
+   <Border Grid.Column="1" Background="White" CornerRadius="12" Padding="20">
+    <Grid>
+     <TextBlock x:Name="Ayuda" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"
+        TextWrapping="Wrap" MaxWidth="360" Foreground="#526578" FontSize="16"/>
+     <DockPanel x:Name="Detalle" Visibility="Collapsed">
+      <StackPanel DockPanel.Dock="Top">
+       <TextBlock Text="{Binding Ubicacion}" TextWrapping="Wrap" FontSize="22" FontWeight="Bold"/>
+       <TextBlock Text="{Binding Numero}" Style="{StaticResource Nota}"/>
+       <Border Background="#F0F4F7" Padding="10" CornerRadius="6" Margin="0,12">
+        <TextBlock x:Name="Estado" TextWrapping="Wrap" FontWeight="SemiBold"/>
+       </Border>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom">
+       <Separator Margin="0,10"/>
+       <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Importe}" FontSize="22" FontWeight="Bold"/>
+        <TextBlock Text="Total del pedido" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       </DockPanel>
+       <TextBlock Text="{Binding Pago}" Style="{StaticResource Nota}" Margin="0,2,0,8"/>
+       <StackPanel x:Name="Acciones">
+        <TextBlock Text="Motivo de rechazo (solo si rechazas)" Style="{StaticResource Nota}"/>
+        <TextBox x:Name="Motivo" Padding="8,6" Margin="0,4,0,10" MaxLength="200" TextWrapping="Wrap" MaxLines="2"
+           VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Motivo de rechazo"/>
+        <UniformGrid Columns="2">
+         <Button Content="_Rechazar" Foreground="#AB2432" Background="#FFE9EC" Margin="0,0,6,0" Click="Rechazar"/>
+         <Button Content="_Aceptar pedido" Foreground="White" Background="#087968" Margin="6,0,0,0" Click="Aceptar"/>
+        </UniformGrid>
+       </StackPanel>
+      </StackPanel>
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+       <StackPanel>
+        <ItemsControl ItemsSource="{Binding Lineas}">
+         <ItemsControl.ItemTemplate>
+          <DataTemplate>
+           <DockPanel Margin="0,6,8,10">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Subtotal, StringFormat={}{0:N2}}" FontWeight="SemiBold"/>
+            <Border DockPanel.Dock="Left" Background="#EEF2F5" CornerRadius="5" Padding="8,4" VerticalAlignment="Top" Margin="0,0,10,0">
+             <TextBlock Text="{Binding Cantidad, StringFormat={}{0}×}" FontWeight="Bold"/>
+            </Border>
+            <StackPanel>
+             <TextBlock Text="{Binding Nombre}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="16"/>
+             <TextBlock Text="{Binding Observacion}" Style="{StaticResource Nota}"/>
+            </StackPanel>
+           </DockPanel>
+          </DataTemplate>
+         </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Comentario}" FontStyle="Italic" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding MotivoRechazo}" Foreground="#AB2432" TextWrapping="Wrap"/>
+       </StackPanel>
+      </ScrollViewer>
+     </DockPanel>
+    </Grid>
+   </Border>
+  </Grid>
+ </DockPanel>
+</Window>
