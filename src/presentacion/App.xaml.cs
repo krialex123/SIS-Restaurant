@@ -51,6 +51,7 @@ public partial class App : Application
         try
         {
             var bandeja = new BandejaQrLocal(ruta,
+                Guid.Parse(Environment.GetEnvironmentVariable("SIS_EMPRESA_ID") ?? ""),
                 Guid.Parse(Environment.GetEnvironmentVariable("SIS_SUCURSAL_ID") ?? ""),
                 Guid.Parse(Environment.GetEnvironmentVariable("SIS_DISPOSITIVO_ID") ?? ""));
             var servicio = new SincronizadorPedidos(bandeja,

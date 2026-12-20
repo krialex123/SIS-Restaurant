@@ -10,13 +10,15 @@ internal sealed record DecisionLocal(Guid PedidoId, bool Aceptar, string? Motivo
 public sealed class BandejaQrLocal
 {
     private readonly string _cadena;
+    internal Guid EmpresaId { get; }
     internal Guid SucursalId { get; }
     internal Guid DispositivoId { get; }
 
-    public BandejaQrLocal(string ruta, Guid sucursalId, Guid dispositivoId)
+    public BandejaQrLocal(string ruta, Guid empresaId, Guid sucursalId, Guid dispositivoId)
     {
-        if (sucursalId == Guid.Empty || dispositivoId == Guid.Empty)
+        if (empresaId == Guid.Empty || sucursalId == Guid.Empty || dispositivoId == Guid.Empty)
             throw new ArgumentException("Faltan los identificadores de la caja.");
+        EmpresaId = empresaId;
         SucursalId = sucursalId;
         DispositivoId = dispositivoId;
         _cadena = new SqliteConnectionStringBuilder
@@ -38,14 +40,14 @@ public sealed class BandejaQrLocal
         var cmd = db.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$e", EmpresaId.ToString());
         cmd.Parameters.AddWithValue("$s", SucursalId.ToString());
         cmd.Parameters.AddWithValue("$d", DispositivoId.ToString());
         return cmd;
     }
 
-    internal void Vincular(Guid empresa, bool decidir)
+    internal void Vincular(bool decidir)
     {
-        if (empresa == Guid.Empty) throw new InvalidDataException("Empresa inválida.");
         using var db = Abrir();
         using var tx = db.BeginTransaction();
         using var cmd = Comando(db, tx, """
@@ -54,7 +56,6 @@ public sealed class BandejaQrLocal
             ON CONFLICT(Unico) DO UPDATE SET Decidir=excluded.Decidir
             WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d
             """);
-        cmd.Parameters.AddWithValue("$e", empresa.ToString());
         cmd.Parameters.AddWithValue("$permiso", decidir);
         if (cmd.ExecuteNonQuery() != 1)
             throw new InvalidDataException("El archivo SQLite pertenece a otra caja.");
@@ -67,7 +68,7 @@ public sealed class BandejaQrLocal
         using var cmd = Comando(db, null, """
             SELECT p.Id,p.Version,p.Estado,p.Datos,d.Resultado
             FROM PedidoQrLocal p LEFT JOIN DecisionQrPendiente d ON d.PedidoId=p.Id
-            WHERE EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE SucursalId=$s AND DispositivoId=$d)
+            WHERE EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d)
             ORDER BY p.ActualizadoUtc DESC,p.Id
             """);
         using var r = cmd.ExecuteReader();
@@ -88,7 +89,7 @@ public sealed class BandejaQrLocal
         using var cmd = Comando(db, null, """
             INSERT INTO DecisionQrPendiente(PedidoId,Aceptar,Motivo)
             SELECT Id,$aceptar,$motivo FROM PedidoQrLocal WHERE Id=$id AND Estado='Enviado'
-              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE SucursalId=$s AND DispositivoId=$d AND Decidir=1)
+              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d AND Decidir=1)
             ON CONFLICT(PedidoId) DO NOTHING
             """);
         cmd.Parameters.AddWithValue("$id", pedidoId.ToString());
@@ -103,7 +104,7 @@ public sealed class BandejaQrLocal
         using var db = Abrir();
         using var cmd = Comando(db, null, """
             SELECT PedidoId,Aceptar,Motivo FROM DecisionQrPendiente WHERE Resultado='pendiente'
-              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE SucursalId=$s AND DispositivoId=$d AND Decidir=1)
+              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d AND Decidir=1)
             ORDER BY CreadaUtc,PedidoId LIMIT 25
             """);
         using var r = cmd.ExecuteReader();
@@ -125,7 +126,7 @@ public sealed class BandejaQrLocal
         using var cmd = Comando(db, tx, """
             INSERT INTO PedidoQrLocal(Id,Version,Estado,Datos)
             SELECT $id,$version,$estado,$datos
-            WHERE EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE SucursalId=$s AND DispositivoId=$d)
+            WHERE EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d)
             ON CONFLICT(Id) DO UPDATE SET Version=excluded.Version,Estado=excluded.Estado,
                 Datos=excluded.Datos,ActualizadoUtc=CURRENT_TIMESTAMP
             WHERE excluded.Version>PedidoQrLocal.Version
@@ -137,7 +138,7 @@ public sealed class BandejaQrLocal
         cmd.ExecuteNonQuery();
         using var comprobacion = Comando(db, tx, """
             SELECT 1 FROM PedidoQrLocal WHERE Id=$id AND Version>=$version
-              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE SucursalId=$s AND DispositivoId=$d)
+              AND EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d)
             """);
         comprobacion.Parameters.AddWithValue("$id", id.ToString());
         comprobacion.Parameters.AddWithValue("$version", version);

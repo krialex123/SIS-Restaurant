@@ -10,6 +10,7 @@ if (Environment.GetEnvironmentVariable("SIS_PRUEBA_SYNC") != "sis_prueba")
     throw new InvalidOperationException("Usar bash datos/verificar.sh.");
 
 var raiz = new Uri("http://127.0.0.1:5196/");
+var empresa = Guid.Parse("38b2ebbc-9f63-572d-9b8d-e9466c703ee5");
 var sucursal = Guid.Parse("8a6e3396-bc1b-5318-b839-8271de4df195");
 var dispositivo = Guid.Parse("218d7225-a36b-5649-aa84-6947308d5bd0");
 var clave = new string('1', 64);
@@ -64,7 +65,7 @@ async Task<Guid> Crear()
 try
 {
     Sql(File.ReadAllText("datos/sqlite/002_pedidos_pos.sql"));
-    var local = new BandejaQrLocal(ruta, sucursal, dispositivo);
+    var local = new BandejaQrLocal(ruta, empresa, sucursal, dispositivo);
     var inicial = (await Caja(eventos, '1')).GetProperty("eventos");
     Verificar(inicial.GetArrayLength() == 6, "Faltan eventos iniciales");
     var confirmar = eventos + "/" + inicial[0].GetProperty("id").GetGuid() + "/confirmar";
@@ -86,6 +87,13 @@ try
         Verificar((await Caja(eventos, '1')).GetProperty("eventos").GetArrayLength() == 0, "Acuse incompleto");
         Verificar((await Caja(eventos, '4')).GetProperty("eventos").GetArrayLength() == 8, "Otra caja perdió eventos");
     }
+    var otraEmpresa = new BandejaQrLocal(ruta, Guid.NewGuid(), sucursal, dispositivo);
+    Verificar(otraEmpresa.Leer().Count == 0, "Se expusieron pedidos de otra empresa");
+    using (var ajena = new SincronizadorPedidos(otraEmpresa, raiz, clave))
+    {
+        try { await ajena.SincronizarAsync(); throw new Exception("Faltó rechazar el origen"); }
+        catch (InvalidDataException) { }
+    }
     local.Encolar(a, true);
     local.Encolar(b, false, "Sin stock");
     using (var caido = new SincronizadorPedidos(local, new Uri("http://127.0.0.1:1/"), clave))
@@ -98,7 +106,7 @@ try
     // En B otra caja decidió lo contrario antes de recuperar la conexión.
     await Caja($"api/v1/pos/pedidos/{a}/decision", '1', new { aceptar = true });
     await Caja($"api/v1/pos/pedidos/{b}/decision", '4', new { aceptar = true });
-    var reabierta = new BandejaQrLocal(ruta, sucursal, dispositivo);
+    var reabierta = new BandejaQrLocal(ruta, empresa, sucursal, dispositivo);
     Verificar(reabierta.Leer().Count(x => x.ResultadoDecision == "pendiente") == 2, "Cola perdida");
     using var reinicio = new SincronizadorPedidos(reabierta, raiz, clave);
     await reinicio.SincronizarAsync();

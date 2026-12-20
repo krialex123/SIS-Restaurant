@@ -36,9 +36,10 @@ public sealed class SincronizadorPedidos : IDisposable
     public async Task SincronizarAsync(CancellationToken ct = default)
     {
         var lote = await _http.GetFromJsonAsync<Lote>("eventos", ct);
-        if (lote?.Eventos is null || lote.SucursalId != _local.SucursalId || lote.DispositivoId != _local.DispositivoId)
+        if (lote?.Eventos is null || lote.EmpresaId != _local.EmpresaId ||
+            lote.SucursalId != _local.SucursalId || lote.DispositivoId != _local.DispositivoId)
             throw new InvalidDataException("La API respondió para una caja distinta.");
-        _local.Vincular(lote.EmpresaId, lote.DecidirPedidos);
+        _local.Vincular(lote.DecidirPedidos);
 
         foreach (var d in _local.Pendientes())
         {
