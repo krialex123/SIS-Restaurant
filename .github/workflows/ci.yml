@@ -46,3 +46,14 @@ jobs:
 
       - name: Compilar solucion
         run: dotnet build POS-CAFETERIA-G.slnx --configuration Release --no-restore
+
+  pruebas-web:
+    name: Pruebas de la carta web
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test tests/SisRestaurant.Web.Tests/SisRestaurant.Web.Tests.csproj -c Release -- RunConfiguration.TreatNoTestsAsError=true
