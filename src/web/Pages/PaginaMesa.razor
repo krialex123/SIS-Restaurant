@@ -2,6 +2,7 @@
 @inject IMesaService Mesas
 @inject MesaState Mesa
 @inject CarritoState Carrito
+@inject EnvioPedidoState Envio
 @inject FiltroCartaState Filtro
 @inject EstadoIntegracion Integracion
 @inject NavigationManager Nav
@@ -42,7 +43,7 @@ else if (_resultado.Contexto is { } contexto)
         }
         @if (Integracion.MesaSimulada)
         {
-            <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada en modo simulado. En main ya existe POST /api/v1/public/mesa/validar; la integración real con la API queda para la siguiente entrega.</p>
+            <p class="aviso aviso-demo"><span class="demo">DEMO</span> Mesa validada en modo simulación local. Para usar la API real, cambia <code>Modo</code> a <code>Api</code> en <code>wwwroot/appsettings.json</code>.</p>
         }
         <a class="btn verde" href="carta">Ver la carta</a>
     </section>
@@ -81,6 +82,7 @@ else
             _nuevaAtencion = anterior is not null && anterior.ClaveMesa == contexto.ClaveMesa && anterior.SesionMesaId != contexto.SesionMesaId;
             _carritoNuevo = Carrito.AsignarMesa(contexto.Clave, contexto.SesionComensalId);
             await Mesa.EstablecerAsync(contexto);
+            await Envio.LimpiarHistorialDeOtrasAtencionesAsync(contexto);
         }
         else
         {

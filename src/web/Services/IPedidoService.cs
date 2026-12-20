@@ -38,3 +38,29 @@ public sealed class SesionPedidoInvalidaException(EstadoSesionMesa estado, strin
 {
     public EstadoSesionMesa Estado { get; } = estado;
 }
+
+/// <summary>
+/// La paginación de <c>GET /api/v1/public/pedidos</c> se interrumpió antes de recuperar todas las páginas.
+/// La interfaz no debe mostrar importes parciales como definitivos.
+/// </summary>
+public sealed class ListadoPedidosIncompletoException(int paginasLeidas, int pedidosParciales, string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna)
+{
+    public int PaginasLeidas { get; } = paginasLeidas;
+    public int PedidosParciales { get; } = pedidosParciales;
+}
+
+/// <summary>
+/// El servidor respondió 200/201 al registrar el pedido pero el cuerpo está vacío, malformado o sin identificador válido.
+/// El pedido pudo haberse registrado: se conserva el envío pendiente con la misma clave de idempotencia y el carrito.
+/// </summary>
+public sealed class RespuestaPedidoInciertaException(string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna);
+
+/// <summary>
+/// La consulta individual (<c>GET /api/v1/public/pedidos/{id}</c>) respondió HTTP 200, pero el cuerpo no se puede interpretar
+/// como el pedido solicitado: vacío, JSON malformado, <c>null</c>, identificador ausente, vacío o distinto del solicitado.
+/// No significa que el pedido no exista ni que haya cambiado de estado o pago; la pantalla ofrece volver a consultar.
+/// </summary>
+public sealed class ConsultaPedidoInvalidaException(string mensaje, Exception? interna = null)
+    : Exception(mensaje, interna);

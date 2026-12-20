@@ -31,16 +31,19 @@ public class AdaptadoresTests
     }
 
     [Fact]
-    public void ModoApi_UsaCatalogoServiceApi_PeroLaMesaSigueSimulada()
+    public void ModoApi_UsaTodosLosAdaptadoresReales()
     {
         using var sp = Construir(new() { ["Modo"] = "api", ["ApiBaseUrl"] = "http://localhost:5205" }, out var estado);
         using var scope = sp.CreateScope();
 
         Assert.False(estado.CatalogoSimulado);
-        Assert.True(estado.MesaSimulada);
+        Assert.False(estado.MesaSimulada);
+        Assert.False(estado.PedidosSimulados);
         Assert.False(estado.TodoSimulado);
+        Assert.True(estado.TodoReal);
         Assert.IsType<CatalogoServiceApi>(scope.ServiceProvider.GetRequiredService<ICatalogoService>());
-        Assert.IsType<MesaServiceSimulado>(scope.ServiceProvider.GetRequiredService<IMesaService>());
+        Assert.IsType<MesaServiceApi>(scope.ServiceProvider.GetRequiredService<IMesaService>());
+        Assert.IsType<PedidoServiceApi>(scope.ServiceProvider.GetRequiredService<IPedidoService>());
         Assert.Same(estado, sp.GetRequiredService<EstadoIntegracion>());
     }
 

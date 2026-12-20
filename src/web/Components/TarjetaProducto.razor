@@ -11,6 +11,10 @@
                 <p class="ds">@Producto.Descripcion</p>
             }
             <p class="pr">@Moneda.Formato(Producto.Precio)</p>
+            @if (!Producto.Disponible)
+            {
+                <p class="help">Este plato ya no está disponible</p>
+            }
         </div>
     </a>
     <button type="button" class="btn agregar" disabled="@(!Producto.Disponible)"

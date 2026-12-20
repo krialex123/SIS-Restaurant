@@ -6,7 +6,19 @@
 
 <PageTitle>Revisión final · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is not { } mesa)
+@if (_sesionError is not null || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple revision">
+        <a class="volver" href="">← Inicio</a>
+        <h1>Revisión final 🧾</h1>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(_sesionError ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><button type="button" class="btn" @onclick="VolverAEscanearAsync">Volver a escanear el QR</button></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is not { } mesa)
 {
     <SinMesa />
 }
@@ -35,16 +47,17 @@ else
         {
             <div class="aviso otra-atencion" role="status">
                 <b>🔄 Tu pedido anterior pudo haberse registrado</b>
-                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo en <a href="pedidos">Mis pedidos</a> o con caja usando esa referencia para evitar duplicados.</p>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm")). @EnvioPedidoState.MensajeEnvioInciertoPropio Revisa también <a href="pedidos">Mis pedidos</a>.</p>
                 <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="() => Envio.DescartarAvisoTrasCierreAsync()">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 
-        @if (Envio.PendientesDeOtrasAtenciones.Count > 0)
+        @if (Envio.MostrarAvisoGenericoEnviosPrevios)
         {
             <div class="aviso otra-atencion" role="note">
-                <b>🗂️ Tienes un envío pendiente de otra mesa o atención</b>
-                <p>Lo conservamos aparte y no se reintenta solo para no mezclarlo con esta atención. Puedes verificarlo en <a href="pedidos">Mis pedidos</a>.</p>
+                <b>🗂️ Aviso de este dispositivo</b>
+                <p>@EnvioPedidoState.MensajeAvisoGenericoEnviosPrevios</p>
+                <p class="help">Por privacidad no mostramos datos de sesiones anteriores. Puedes ver u ocultar este aviso en <a href="pedidos">Mis pedidos</a>.</p>
             </div>
         }
 
@@ -63,7 +76,8 @@ else
                 <b>⏳ Estamos verificando tu pedido</b>
                 <p>@EnvioPedidoState.MensajeVerificando</p>
                 <p class="help">Si cerraste el navegador, recargaste la página o se cortó la conexión, lo verificamos solo al volver a esta pantalla.</p>
-                <p class="help">Referencia del envío: <code>@pendiente.ClaveIdempotencia[..8]</code> · @Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
+                <p class="help">@Unidades(pendiente.Solicitud.Lineas.Sum(l => l.Cantidad)) · intentos: @pendiente.Intentos</p>
+                <p class="help">@EnvioPedidoState.MensajeEnvioInciertoPropio</p>
                 <div class="bloqueo-acciones">
                     <button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="ReintentarAsync">@(Envio.Enviando ? "Verificando…" : "Reintentar ahora")</button>
                 </div>
@@ -116,7 +130,7 @@ else
                     <div class="resumen-fila"><span>Comentario</span><span>@comentario</span></div>
                 }
                 <div class="tot"><span>Total referencial</span><span class="num">@Moneda.Formato(Carrito.Subtotal)</span></div>
-                <div class="resumen-fila"><span>Medio de pago</span><b>💵 @MediosPago.Etiqueta(Carrito.MedioPago)</b></div>
+                <div class="resumen-fila"><span>Medio de pago</span><b>💵 @MediosPago.Etiqueta(Carrito.MedioPago, Integracion.PedidosSimulados)</b></div>
                 <div class="help">El servidor vuelve a calcular el total con los precios vigentes. El pago en línea sigue deshabilitado.</div>
             </div>
 
@@ -167,9 +181,16 @@ else
             }
 
             <button type="button" class="btn verde confirmar" disabled="@(motivo != MotivoBloqueo.Ninguno || Envio.Enviando || Envio.AvisoTrasCierre is not null)" @onclick="ConfirmarAsync">
-                @(Envio.Enviando ? "Enviando…" : "Confirmar y enviar pedido DEMO")
+                @(Envio.Enviando ? "Enviando…" : (Integracion.PedidosSimulados ? "Confirmar y enviar pedido DEMO" : "Confirmar y enviar pedido"))
             </button>
-            <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: el pedido lo registra un servidor simulado en este navegador. No llega a caja y no hay pago real.</div>
+            @if (Integracion.PedidosSimulados)
+            {
+                <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: el pedido lo registra un servidor simulado en este navegador. No llega a caja y no hay pago real.</div>
+            }
+            else
+            {
+                <div class="pago" role="note">🧾 Tu pedido se enviará a caja para su aceptación. El pago se realiza en caja.</div>
+            }
         }
     </div>
 }

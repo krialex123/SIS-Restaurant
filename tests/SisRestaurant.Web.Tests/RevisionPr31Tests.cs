@@ -123,7 +123,7 @@ public class VersionCartaTests
             Content = new StringContent(JsonBigint, System.Text.Encoding.UTF8, "application/json"),
         });
 
-        var carta = await new CatalogoServiceApi(Soporte.Cliente(manejador)).ObtenerCartaAsync(Soporte.SedeCentro);
+        var carta = await new CatalogoServiceApi(Soporte.Cliente(manejador), _ => "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").ObtenerCartaAsync(Soporte.SedeCentro);
 
         Assert.Equal(5_000_000_000L, carta.Version);
     }

@@ -4,32 +4,48 @@
 @inject NavigationManager Nav
 @inject ToastState Toast
 @inject IJSRuntime JS
+@inject EstadoIntegracion Integracion
 
 <PageTitle>Mi pedido · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is null)
+@if (Seg.Estado == EstadoConsulta.SesionInvalida || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple">
+        <a class="volver" href="">← Inicio</a>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(Seg.MensajeSesion ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is null)
 {
     <SinMesa />
 }
-else if (_pedido is null)
+else if (Seg.Pedido is null)
 {
     <div class="pagina-simple">
         <a class="volver" href="pedidos">← Mis pedidos</a>
-        @if (_estado == EstadoConsulta.SesionInvalida)
+        @if (Seg.Estado == EstadoConsulta.SesionInvalida)
         {
             <div class="aviso bloqueo" role="alert">
                 <b>🔒 Necesitas volver a escanear el QR</b>
-                <p>@(_mensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
+                <p>@(Seg.MensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
                 <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
             </div>
         }
-        else if (_estado == EstadoConsulta.NoEncontrado)
+        else if (Seg.Estado == EstadoConsulta.NoEncontrado)
         {
             <div class="aviso bloqueo" role="alert"><b>No encontramos ese pedido</b><p>Solo puedes ver pedidos enviados desde este navegador en esta mesa.</p></div>
         }
-        else if (_estado == EstadoConsulta.SinConexion)
+        else if (Seg.Estado == EstadoConsulta.RespuestaInvalida)
         {
-            <div class="aviso bloqueo" role="alert"><b>📡 Sin conexión</b><p>No pudimos consultar tu pedido. No hace falta volver a pedirlo.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarAsync">Reintentar</button></div></div>
+            <div class="aviso bloqueo respuesta-invalida" role="alert"><b>🔄 No pudimos actualizar tu pedido</b><p>@(Seg.MensajeSesion ?? EnvioPedidoState.MensajeConsultaInvalida) No hace falta volver a pedirlo: solo se repite la consulta.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarManualAsync">Volver a consultar</button></div></div>
+        }
+        else if (Seg.Estado == EstadoConsulta.SinConexion)
+        {
+            <div class="aviso bloqueo" role="alert"><b>📡 Sin conexión</b><p>No pudimos consultar tu pedido. No hace falta volver a pedirlo.</p><div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarManualAsync">Reintentar</button></div></div>
         }
         else
         {
@@ -39,7 +55,7 @@ else if (_pedido is null)
 }
 else
 {
-    var p = _pedido;
+    var p = Seg.Pedido;
     <div class="pagina-simple pedido-detalle">
         <a class="volver" href="pedidos">← Mis pedidos</a>
         <h1>Mi pedido</h1>
@@ -49,7 +65,7 @@ else
             <div class="resumen-fila"><span>Hora</span><b>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</b></div>
             <div class="resumen-fila"><span>Mesa</span><b>@p.Sede · Mesa @p.MesaNumero.ToString("D2")</b></div>
             <div class="resumen-fila"><span>Importe validado</span><b class="num">@Moneda.Formato(p.Total)</b></div>
-            <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</b></div>
+            <div class="resumen-fila"><span>Pago</span><b class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p, Integracion.PedidosSimulados)</b></div>
             @if (p.CobroNumero is not null)
             {
                 <div class="resumen-fila"><span>Cobro</span><b>@p.CobroNumero · @ModalidadesPago.Etiqueta(p.ModalidadCobro!.Value)@if (p.PagadoUtc is { } pagado){<span> · @pagado.ToLocalTime().ToString("HH:mm")</span>}</b></div>
@@ -67,6 +83,20 @@ else
                     <button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Editar una copia del carrito</button>
                 </div>
                 @if (!Carrito.Vacio){<p class="help">Tu carrito ya tiene productos: envíalo o vacíalo antes de copiar.</p>}
+            </div>
+        }
+        else if (p.Estado == EstadoPedido.Cancelado)
+        {
+            <div class="aviso bloqueo rechazo" role="alert">
+                <b>🚫 Pedido cancelado</b>
+                <p>Este pedido fue cancelado y no se cobrará. Puedes volver a pedir desde la carta.</p>
+            </div>
+        }
+        else if (p.TieneEstadoDesconocido)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>⚠️ Estado en verificación con caja</b>
+                <p>Recibimos un estado no reconocido para este pedido. Por seguridad, no asumimos su estado ni su cobro: consulta con caja antes de pagar o volver a pedir.</p>
             </div>
         }
         else
@@ -91,18 +121,32 @@ else
             @if (p.Comentario is not null){<div class="resumen-fila"><span>Comentario</span><span>@p.Comentario</span></div>}
         </div>
 
+        @if (Seg.RespuestaInvalida)
+        {
+            <div class="aviso bloqueo respuesta-invalida" role="alert">
+                <b>🔄 No pudimos actualizar tu pedido</b>
+                <p>@(Seg.MensajeSesion ?? EnvioPedidoState.MensajeConsultaInvalida)</p>
+                <p class="help">El estado y el pago que ves abajo son los últimos válidos y están <b>pendientes de actualización</b>.</p>
+                @if (p.EsFinal){<div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="ConsultarManualAsync">Volver a consultar</button></div>}
+            </div>
+        }
+
         <p class="help" role="status">
-            @if (_sinConexion){<span>📡 Sin conexión: se muestra el último estado conocido. </span>}
+            @if (Seg.SinConexion){<span>📡 Sin conexión: se muestra el último estado conocido. </span>}
+            @if (Seg.RespuestaInvalida){<span>🔄 Pendiente de actualización: se muestra el último estado válido. </span>}
             @if (p.EsFinal){<span>Seguimiento finalizado. </span>}else{<span>Se actualiza cada @((int)EnvioPedidoState.IntervaloSeguimiento.TotalSeconds) s mientras esta pantalla está abierta. </span>}
-            @if (_actualizado is { } hora){<span>Última consulta: @hora.ToString("HH:mm:ss").</span>}
+            @if (Seg.Actualizado is { } hora){<span>Última consulta: @hora.ToString("HH:mm:ss").</span>}
         </p>
 
         <div class="acciones-pedido">
-            @if (!p.EsFinal){<button type="button" class="btn sec" @onclick="ConsultarAsync">Actualizar ahora</button>}
+            @if (!p.EsFinal){<button type="button" class="btn sec" @onclick="ConsultarManualAsync">@(Seg.RespuestaInvalida ? "Volver a consultar" : "Actualizar ahora")</button>}
             @if (p.Estado != EstadoPedido.Rechazado){<button type="button" class="btn sec" disabled="@(!Carrito.Vacio || _copiando)" @onclick="CopiarAsync">Volver a pedir</button>}
             <a class="btn" href="carta">Volver a la carta</a>
         </div>
-        <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: estados simulados en este navegador. No llegó a caja ni hubo pago real.</div>
+        @if (Integracion.PedidosSimulados)
+        {
+            <div class="pago aviso-demo" role="note">⚠️ <strong>Simulación <span class="demo">DEMO</span></strong>: estados simulados en este navegador. No llegó a caja ni hubo pago real.</div>
+        }
     </div>
 }
 
@@ -110,63 +154,37 @@ else
     [Parameter]
     public Guid Id { get; set; }
 
-    private PedidoDto? _pedido;
-    private EstadoConsulta? _estado;
-    private string? _mensajeSesion;
-    private bool _sinConexion;
+    private SeguimientoPedidoDetalle Seg { get; set; } = default!;
     private bool _copiando;
-    private DateTime? _actualizado;
-    private CancellationTokenSource? _cts;
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnInitialized()
     {
-        _cts?.Cancel();
-        _pedido = null;
-        _estado = null;
-        await ConsultarAsync();
-        _cts = new CancellationTokenSource();
-        _ = SeguirAsync(_cts.Token);
+        base.OnInitialized();
+        Seg = new SeguimientoPedidoDetalle(
+            (pedidoId, ct) => Envio.ConsultarAsync(pedidoId, ct),
+            pantallaVisible: PantallaVisibleAsync,
+            enHiloUi: accion => InvokeAsync(accion));
+        Seg.Cambio += AlCambiarSeguimiento;
     }
 
-    private async Task ConsultarAsync()
+    private void AlCambiarSeguimiento() => _ = InvokeAsync(StateHasChanged);
+
+    private Guid? _idAbierto;
+
+    protected override Task OnParametersSetAsync()
     {
-        var r = await Envio.ConsultarAsync(Id);
-        _estado = r.Estado;
-        _mensajeSesion = r.Mensaje;
-        _sinConexion = r.Estado == EstadoConsulta.SinConexion;
-        if (r.Estado == EstadoConsulta.SesionInvalida)
+        // Solo al abrir otro pedido: un nuevo dibujado con el mismo Id no reinicia la consulta.
+        if (_idAbierto == Id)
         {
-            _pedido = null;
-        }
-        else if (r.Pedido is not null)
-        {
-            _pedido = r.Pedido;
-            _actualizado = DateTime.Now;
+            return Task.CompletedTask;
         }
 
-        StateHasChanged();
+        _idAbierto = Id;
+        // Cambio de pedido: cancela la consulta anterior y consulta el nuevo de inmediato.
+        return Seg.CambiarPedidoAsync(Id);
     }
 
-    /// <summary>Consulta cada 10 s con la pantalla visible; se detiene al finalizar el pedido o al salir.</summary>
-    private async Task SeguirAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested && _estado is not EstadoConsulta.NoEncontrado and not EstadoConsulta.SesionInvalida && _pedido is not { EsFinal: true })
-        {
-            try
-            {
-                await Task.Delay(EnvioPedidoState.IntervaloSeguimiento, ct);
-            }
-            catch (TaskCanceledException)
-            {
-                return;
-            }
-
-            if (await PantallaVisibleAsync())
-            {
-                await InvokeAsync(ConsultarAsync);
-            }
-        }
-    }
+    private Task ConsultarManualAsync() => Seg.ConsultarAsync();
 
     private async Task<bool> PantallaVisibleAsync()
     {
@@ -182,13 +200,13 @@ else
 
     private async Task CopiarAsync()
     {
-        if (_pedido is null)
+        if (Seg.Pedido is not { } pedidoActual)
         {
             return;
         }
 
         _copiando = true;
-        var r = await Envio.CopiarAlCarritoAsync(_pedido);
+        var r = await Envio.CopiarAlCarritoAsync(pedidoActual);
         _copiando = false;
         if (r is null)
         {
@@ -202,11 +220,11 @@ else
         Nav.NavigateTo("carrito");
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        // Salir de la pantalla: cancela la consulta pendiente y el seguimiento.
+        Seg.Cambio -= AlCambiarSeguimiento;
+        await Seg.DisposeAsync();
         Dispose();
-        return ValueTask.CompletedTask;
     }
 }

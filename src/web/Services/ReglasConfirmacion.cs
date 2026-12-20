@@ -53,7 +53,7 @@ public static class ReglasConfirmacion
             return MotivoBloqueo.SinMesa;
         }
 
-        if (!mesa.SesionVigente)
+        if (!mesa.SesionVigente || (carta.SucursalId == contexto.SucursalId && carta.Estado == EstadoCarta.SesionInvalida))
         {
             return MotivoBloqueo.SesionVencida;
         }
