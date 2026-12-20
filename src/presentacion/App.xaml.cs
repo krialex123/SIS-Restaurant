@@ -14,6 +14,10 @@ public partial class App : Application
     private CafeteriaDbContext? _contexto;
     private RegistroCobroPendienteArchivo? _registroCobro;
 
+    private System.Threading.CancellationTokenSource? _detener;
+    public BandejaQrLocal? BandejaQr { get; private set; }
+    public string EstadoPedidos { get; private set; } = "Sincronización desactivada.";
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -31,6 +35,7 @@ public partial class App : Application
             var inventario = new InventarioServicio(_contexto, autenticacion);
             MainWindow = new MainWindow(autenticacion, inventario, new ClienteSqliteServicio(ruta), new AperturaCajaSqliteServicio(ruta, autenticacion), new CobroLocalSqliteServicio(ruta, autenticacion), new HistorialGerenciaSqliteServicio(ruta, autenticacion), new BorradoresLocalSqliteServicio(ruta, autenticacion), new AnulacionLocalSqliteServicio(ruta, autenticacion), new UsuariosLocalSqliteServicio(ruta, autenticacion), new RespaldoLocalSqliteServicio(ruta, autenticacion), _registroCobro);
             MainWindow.Show();
+            IniciarPedidos(ruta);
         }
         catch (Exception ex)
         {
@@ -40,8 +45,53 @@ public partial class App : Application
         }
     }
 
+    private void IniciarPedidos(string ruta)
+    {
+        if (Environment.GetEnvironmentVariable("SIS_SYNC_PEDIDOS") != "1") return;
+        try
+        {
+            var bandeja = new BandejaQrLocal(ruta,
+                Guid.Parse(Environment.GetEnvironmentVariable("SIS_EMPRESA_ID") ?? ""),
+                Guid.Parse(Environment.GetEnvironmentVariable("SIS_SUCURSAL_ID") ?? ""),
+                Guid.Parse(Environment.GetEnvironmentVariable("SIS_DISPOSITIVO_ID") ?? ""));
+            var servicio = new SincronizadorPedidos(bandeja,
+                new Uri(Environment.GetEnvironmentVariable("SIS_API_URL") ?? "", UriKind.Absolute),
+                Environment.GetEnvironmentVariable("SIS_TOKEN_POS") ?? "");
+            BandejaQr = bandeja;
+            _detener = new System.Threading.CancellationTokenSource();
+            var ct = _detener.Token;
+            EstadoPedidos = "Conectando con la API.";
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                using (servicio)
+                {
+                    try
+                    {
+                        await servicio.EjecutarAsync(estado =>
+                        {
+                            EstadoPedidos = estado;
+                            System.Diagnostics.Trace.WriteLine(estado);
+                        }, ct);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                    catch (Exception fallo)
+                    {
+                        EstadoPedidos = $"Sincronización detenida ({fallo.GetType().Name}).";
+                        System.Diagnostics.Trace.WriteLine(EstadoPedidos);
+                    }
+                }
+            });
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            EstadoPedidos = "Revisar la configuración de la sincronización de pedidos.";
+            MessageBox.Show(EstadoPedidos, "Pedidos QR", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        _detener?.Cancel();
         _registroCobro?.Dispose();
         _contexto?.Dispose();
         base.OnExit(e);

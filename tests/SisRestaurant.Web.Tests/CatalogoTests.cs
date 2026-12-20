@@ -82,7 +82,7 @@ public class CatalogoTests
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
         });
-        var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor));
+        var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor), _ => "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 
         var carta = await servicio.ObtenerCartaAsync(Soporte.SedeCentro);
 
@@ -93,7 +93,7 @@ public class CatalogoTests
         Assert.Null(producto.ImagenUrl);
         Assert.Equal(Guid.Parse("550e8400-e29b-41d4-a716-446655440010"), producto.CategoriaId);
         var peticion = Assert.Single(servidor.Peticiones);
-        Assert.Equal(HttpMethod.Get, peticion.Method);
+        Assert.Equal(HttpMethod.Post, peticion.Method);
         Assert.Equal("/" + CatalogoServiceApi.Ruta, peticion.RequestUri!.AbsolutePath);
     }
 
@@ -101,7 +101,7 @@ public class CatalogoTests
     public async Task Api_ConErrorHttp_LanzaExcepcionControlable()
     {
         var servidor = new ManejadorFalso(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor));
+        var servicio = new CatalogoServiceApi(Soporte.Cliente(servidor), _ => "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 
         await Assert.ThrowsAsync<HttpRequestException>(() => servicio.ObtenerCartaAsync(Soporte.SedeCentro));
     }

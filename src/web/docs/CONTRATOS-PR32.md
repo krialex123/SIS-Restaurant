@@ -1,91 +1,111 @@
-# Contratos propuestos, auditoría contra `main` (PR #34 y #35) y partes simuladas
+# Contratos reales, auditoría contra `main` (PR #36, #37 y #38) y matriz de validación — Fase 2 · Entrega 3
 
-> **Estado (17/12/2026 · segunda revisión del PR #32):** se integró `origin/main` (`344effa`, que incluye los PR #34 y #35 del backend) en `feature/fase-02-web-entrega-2` sin conflictos y sin modificar `src/api`, `src/dominio`, `src/infraestructura`, `src/presentacion` ni `datos/`.
-> La web mantiene una separación estricta entre **servicios simulados** (`Services/Simulado/`) y **adaptadores reales** (`Services/Api/`), controlados desde `AdaptadoresWeb.cs`.
+> **Estado (19/12/2026 · Entrega 3):** rama `feature/fase-02-web-entrega-3` creada desde `origin/main` (`74b7b6c`). Se conectaron los 3 adaptadores HTTP reales (`MesaServiceApi`, `CatalogoServiceApi`, `PedidoServiceApi`) en `src/web/Services/Api/` sin modificar ningún archivo fuera de `src/web/**` y `tests/SisRestaurant.Web.Tests/**`.
 
 ---
 
-## 1. Auditoría de compatibilidad: `main` (PR #34 y #35) vs. `src/web`
+> Actualización posterior al PR #39. La validación ya entrega `salonId` y la apertura de sesión distingue 400, 404, 410 y 403. Los hallazgos 1 y 2 de la sección 3 reflejan el estado anterior. Consultar el [contrato vigente y los límites de solicitudes](../../../docs/arquitectura/integracion-carta-pedidos.md).
 
-### 1.1 Qué ya existe en `main`
-| Componente en `main` | Archivo | Qué hace hoy |
-|---|---|---|
-| `POST /api/v1/public/mesa/validar` | `src/api/Endpoints/MesaEndpoints.cs` | Valida token QR (64 hex, hash SHA-256), responde `{ token, sucursalId, sede, mesaId, salon, numero, venceUtc }`. `400/404 qr_invalido`, `410 qr_revocado`. |
-| `POST /api/v1/public/carta/mesa` | `src/api/Endpoints/MesaEndpoints.cs` | Valida QR y lee la vista `CartaEfectiva` (aplica `ProductoBloqueo`). Devuelve `{ sucursalId, version, moneda, restauranteDisponible, categorias, productos }`. |
-| `POST /api/v1/public/mesa/sesion` | `src/api/Endpoints/PedidoEndpoints.cs` | Requiere `SesionMesa` abierta (`CierreUtc IS NULL`). Inserta `SesionComensal` y devuelve `{ sesionMesaId, sesionComensalId, token, venceUtc }` (Bearer 64 hex). `403 mesa_no_habilitada` si no hay atención abierta. |
-| `POST /api/v1/public/pedidos` | `src/api/Endpoints/PedidoEndpoints.cs` | Exige `Authorization: Bearer {token}` e `Idempotency-Key` (GUID formato `D`). Autoriza sesión vigente (bloqueando `SesionComensal` con `FOR UPDATE`), comprueba idempotencia por `(EmpresaId, SucursalId, SesionComensalId, Clave)`, valida `VersionCarta`, disponibilidad, 1..20, 140 chars y `MedioPago == "caja"`, recalcula precios en servidor y registra en `Pedido`, `PedidoDetalle`, `PedidoEstadoHistorial`, `SolicitudIdempotente` y `EventoSincronizacion`. |
-| `GET /api/v1/public/pedidos/{id}` | `src/api/Endpoints/PedidoEndpoints.cs` | Exige `Bearer {token}` vigente (`401` si vencida/cerrada/revocada). Devuelve el pedido solo si pertenece al mismo `SesionComensalId` y `SesionMesaId` (`404` en caso contrario). |
-| Esquema MySQL (`001_central.sql`, `002_pedidos.sql`) | `datos/mysql/` | Tablas `MesaQr`, `SesionMesa` (1 abierta por mesa), `SesionComensal`, `Pedido`, `PedidoDetalle`, `PedidoEstadoHistorial`, `SolicitudIdempotente`, `EventoSincronizacion`, `ProductoBloqueo` y vista `CartaEfectiva`. |
+## 1. Auditoría real de `src/api` en `main` (`74b7b6c`)
 
-### 1.2 Diferencias detectadas (para coordinar antes de tocar contratos compartidos)
-
-| Área | En `main` (PR #34 y #35) | En `src/web` (actual) | Impacto / Acción recomendada |
+| Endpoint en `src/api` | Archivo | Contrato verificado | Adaptador en `src/web` |
 |---|---|---|---|
-| **Flujo de acceso por QR** | Dos pasos: `POST /mesa/validar` (visualización, sin sesión) + `POST /mesa/sesion` (emite `sesionMesaId`, `sesionComensalId` y `token` Bearer). | Un paso en `IMesaService.ValidarAsync` devuelve `ContextoMesa` completo. | **Compatible por adaptador:** en Entrega 3, `MesaServiceApi` encadenará ambas llamadas y guardará el Bearer en memoria/almacenamiento sin cambiar las pantallas. |
-| **Identificador `SalonId`** | `POST /mesa/validar` devuelve `salon` (nombre), pero **no devuelve `salonId`**. | `ContextoMesa` incluye `SalonId` (Guid) para distinguir salones por ID. | **Coordinar con Alexander:** agregar `salonId` a la respuesta de `POST /mesa/validar` (la tabla `Salon` ya está en el `JOIN`). |
-| **Formato de token QR** | `TokenMesa.EsValido` exige 64 caracteres hexadecimales minúsculos (`[0-9a-f]{64}`). | Los tokens demo son legibles (`demo-m05`, etc.). | **Sin impacto en simulación:** en `Modo = Api` los QR reales usarán los tokens de 64 hex. |
-| **Endpoint de carta por sede** | `POST /api/v1/public/carta/mesa` (recibe `{ token }`, usa `CartaEfectiva`). | `CatalogoServiceApi` sigue llamando a `GET /api/v1/public/carta` (endpoint demo de Fase 1). | **Pendiente para Entrega 3:** al integrar la API real, actualizar `CatalogoServiceApi` para usar `POST /api/v1/public/carta/mesa` con el token del QR. |
-| **Estados del pedido (`EstadoPedido`)** | BD permite `pendienteAceptacion, aceptado, enPreparacion, listo, entregado, rechazado, cancelado, finalizado`. `Leer()` mapea `pendienteAceptacion -> Enviado` y capitaliza el resto. | `EstadoPedido` tiene `Enviado, Aceptado, EnPreparacion, Listo, Entregado, Rechazado` (faltan `Cancelado` y `Finalizado`). | **Incompatibilidad menor a coordinar:** agregar `Cancelado` y `Finalizado` al enum `EstadoPedido` de `src/web` en Entrega 3 (o confirmar si la API pública proyectará ambos). |
-| **Campos de cobro en `PedidoDto`** | `main` devuelve `estadoPago` (`PendienteEnCaja | Pagado`) y `medioPago` (`caja | online`). No devuelve `modalidadCobro`, `cobroNumero` ni `pagadoUtc`. | En `PedidoDto` esos tres campos son opcionales (`null` por defecto). | **Compatible hoy:** la deserialización funciona tal cual. Coordinar su incorporación cuando exista la tabla de cobros. |
-| **`Subtotal` en detalle** | `PedidoDetalle` devuelve `subtotal` calculado en BD. | `LineaPedidoDto` calcula `Subtotal => Cantidad * PrecioUnitario`. | **Compatible:** `System.Text.Json` ignora propiedades extra. |
-| **`Idempotency-Key`** | `PedidoEndpoints.Registrar` exige `Guid` en formato `"D"` (36 chars con guiones). | `EnvioPedidoState` genera `Guid.NewGuid().ToString()` (formato `"D"`). | **100% compatible.** |
-| **Error `carta_cambiada` (409)** | Devuelve `{ codigo: "carta_cambiada", versionCarta, cambios: [{ productoId, nombre, precioNuevo, disponible }] }`. | `ResultadoEnvioPedido` espera `Cambios: CambioProducto(ProductoId, Nombre, PrecioNuevo, Disponible)`. | **100% compatible.** |
-| **Error `403 mesa_no_habilitada`** | `POST /mesa/sesion` devuelve `403` si caja no abrió `SesionMesa`. | La simulación abre automáticamente la atención al primer escaneo. | **Coordinar con Alexander y César:** definir si la mesa se abre desde el POS antes de escanear o al primer escaneo; en la web mostrar mensaje claro si `403 mesa_no_habilitada`. |
-| **CORS en `src/api`** | `src/api/Program.cs` todavía no configura `AddCors` / `UseCors`. | Blazor WASM corre en otro origen/puerto en desarrollo. | **Coordinar con Alexander:** habilitar CORS para el origen de la web en Entrega 3. |
-
-### 1.3 Endpoints y contratos que todavía faltan en `main`
-1. **`GET /api/v1/public/pedidos`** (listado de pedidos propios del comensal autenticado en la atención vigente): necesario para «Mis pedidos» y para recuperar pedidos registrados tras cerrar y reabrir el navegador.
-2. **Mecanismo de recuperación/vinculación de sesión tras cierre del navegador** (opcional: reanudar `SesionComensal` vigente o código corto de transferencia entre dispositivos/pestañas).
-3. **`GET /api/v1/public/disponibilidad?desde={version}`** (o hub SignalR / SSE) para actualización reactiva de productos agotados/ocultos sin descargar toda la carta.
-4. **Endpoints POS para `ProductoBloqueo`** (`POST`/`DELETE`) y **configuración de cierre del día operativo por sucursal** (ej. `Sucursal.HoraCierreOperativo` + `ZonaHoraria` en BD para calcular `FinUtc` al bloquear «hasta fin del día»).
-5. **Endpoints POS para `SesionMesa`** (abrir/cerrar atención desde caja) y **cobros** (`POST /api/v1/pos/cobros` con modalidades `Individual | Agrupado | MesaCompleta`, tabla de cobros e idempotencia).
+| `POST /api/v1/public/mesa/validar` | `MesaEndpoints.cs` | Body `{"token":"<64-hex>"}`. `200` `{ token, sucursalId, sede, mesaId, salon, numero, venceUtc }`. `400/404 qr_invalido`, `410 qr_revocado`. | `MesaServiceApi` |
+| `POST /api/v1/public/mesa/sesion` | `PedidoEndpoints.cs` | Body `{"token":"<64-hex>"}`. `200` `{ sesionMesaId, sesionComensalId, token, venceUtc }`. `400` vacío, `403 mesa_no_habilitada`. | `MesaServiceApi` |
+| `POST /api/v1/public/carta/mesa` | `MesaEndpoints.cs` | Body `{"token":"<64-hex>"}`. `200` `{ sucursalId, version (long), moneda, restauranteDisponible, categorias, productos }`. `400/404 qr_invalido`, `410 qr_revocado`. | `CatalogoServiceApi` |
+| `POST /api/v1/public/pedidos` | `PedidoEndpoints.cs` | Headers `Authorization: Bearer <token>`, `Idempotency-Key` (GUID `D`). Exige `medioPago == "caja"`, 1..100 líneas, 1..20 uds/línea, <=140 chars, líneas distintas por `(productoId, observacion)`. `201` nuevo, `200` reintento, `409 carta_cambiada`, `409 conflicto_idempotencia`, `422 solicitud_invalida`, `401`, `503 central_no_disponible`. | `PedidoServiceApi` |
+| `GET /api/v1/public/pedidos/{id}` | `PedidoEndpoints.cs` | Header `Authorization: Bearer <token>`. `200` pedido propio (con `estado`, `estadoPago`, `motivoRechazo`, `lineas`), `404` si ajeno/inexistente, `401` si sesión vencida/cerrada/revocada. | `PedidoServiceApi` |
+| `GET /api/v1/public/pedidos?pagina=1&limite=50` | `PedidoEndpoints.cs` | Header `Authorization: Bearer <token>`. `200` arreglo recientes primero (límite 1..100, `[]` válido), `400 paginacion_invalida`, `401`. | `PedidoServiceApi` |
+| CORS `CartaWeb` | `Program.cs` | Permite `Web:Origenes` (en Development `http://localhost:5080`), métodos `GET, POST`, headers `Content-Type, Authorization, Idempotency-Key`, expone `Location`. | Compatible con `Modo = Api` |
+| Bandeja POS (`GET/POST /api/v1/pos/pedidos`) | `PosPedidosEndpoints.cs` | Caja consulta y decide aceptar/rechazar (`motivo`); aceptar deja `EstadoPago = "PendienteEnCaja"`. | Consumido indirectamente vía seguimiento web |
 
 ---
 
-## 2. Reglas implementadas en la web (segunda revisión del PR #32)
+## 2. Matriz de validación (Sección 04)
 
-### 2.1 Validación de sesiones y autorización de pedidos
-- En `PedidoServiceSimulado.EnviarAsync`, la **vigencia de la sesión** (`VerificarSesionAsync`) se valida **antes** de consultar la clave de idempotencia (alineado con `PedidoEndpoints.Registrar` en `main`). Una sesión vencida, cerrada o con QR revocado recibe `EstadoEnvio.SesionInvalida` sin devolver datos ni crear duplicados.
-- En `ConsultarAsync` y `ListarPropiosAsync`, también se valida la vigencia de la sesión antes de devolver pedidos; si venció, se cerró o el QR fue revocado, se lanza `SesionPedidoInvalidaException` (equivalente al `401` de `PedidoEndpoints.Consultar`) y la interfaz (`MisPedidos`, `PedidoDetalle`) muestra un mensaje claro para **volver a escanear el QR** sin exponer pedidos previos.
-- **Recuperación de un pedido legítimo cuya respuesta se perdió antes del cierre de sesión:**
-  - Mientras la sesión siga **abierta y vigente**, el reintento con la misma `Idempotency-Key` devuelve el pedido registrado sin duplicar.
-  - Si la sesión se **cerró, venció o revocó** antes de completar el reintento, el servidor **no expone** el pedido ni crea otro: la web descarta el pendiente local, evita reintentarlo en una atención nueva e indica al cliente que escanee el QR o confirme en caja (donde el pedido ya figura en el historial de la atención anterior).
+> Se distingue explícitamente entre **verificado en pruebas HTTP contra contrato fiel + Chromium** y **pendiente de entorno real con MySQL/POS/HTTPS**.
 
-### 1.4 Resumen comparativo (API en `main` vs. simulación en `src/web` vs. pendiente)
-
-| Capacidad | Ya existe en la API (`main`, PR #34 y #35) | Sigue simulado en `src/web` | Pendiente |
-|---|---|---|---|
-| Validación de QR | `POST /api/v1/public/mesa/validar` | `MesaServiceSimulado` (`sessionStorage`) | Adaptador HTTP real + alinear nombres de campos |
-| Carta de mesa/sede | `POST /api/v1/public/carta/mesa` y `GET /api/v1/public/carta` | `CartaServiceSimulado` (`wwwroot/demo`) | Consumir `POST /api/v1/public/carta/mesa` |
-| Sesión de atención | `POST /api/v1/public/mesa/sesion` | `MesaServiceSimulado` (con `SesionComensalId`) | Acordar `SesionComensalId` y cierre desde POS |
-| Crear y consultar pedido | `POST /api/v1/public/pedidos`, `GET /api/v1/public/pedidos/{id}` | `PedidoServiceSimulado` (`sessionStorage`) | Adaptador HTTP real + verificación de persistencia |
-| Listado de pedidos propios | — | `PedidoServiceSimulado.ListarPropiosAsync` | Endpoint `GET /api/v1/public/pedidos` por sesión |
-| Bloqueos por sede / día operativo | — | `BloqueosProductoDemo` | Contrato y persistencia backend |
-| Cobros en caja / POS | — | `PedidoServiceSimulado.RegistrarCobroAsync` | Integración POS (fuera de esta entrega) |
-
-### 2.2 Recarga de página vs. cierre y reapertura de la pestaña
-- **Recarga de página (F5):** `sessionStorage` se conserva intacto; se recuperan mesa, carrito, envío pendiente y reintento automático con la misma `Idempotency-Key`.
-- **Cierre completo de pestaña (`page.close()`) y reapertura:** el navegador borra todo `sessionStorage`.
-  - **Limitación honesta del modo simulado:** como `PedidoServiceSimulado` y `MesaServiceSimulado` guardan su estado en `sessionStorage` (para no colocar pedidos, sesiones ni credenciales en `localStorage`), cerrar la pestaña también borra el registro del servidor simulado. Con la API real sobre MySQL (`main`), el pedido sí permanece persistido en el servidor.
-  - `IAlmacenLocal` (`localStorage`) guarda **únicamente** referencias mínimas con vencimiento (`VenceUtc`, purgadas al expirar): `sisweb.recuperacion.identidades` (`SesionMesaId`, `SesionComensalId`, `VenceUtc`) y `sisweb.recuperacion.envios` (`ClaveIdempotencia`, sede/salón/mesa, hora `CreadoUtc`, `ClaveMesa` y `VenceUtc`). **Nunca** se guardan credenciales, tokens de QR, platos, precios, observaciones ni datos personales en `localStorage`.
-  - Al reabrir la pestaña y volver a escanear el QR, `AvisoTrasCierre` y el bloqueo de «Confirmar y enviar» solo se activan cuando la referencia vigente en `localStorage` corresponde exactamente a la misma **mesa, atención y comensal** (`ClaveComensal`). Si no se puede comprobar esa identidad (por ejemplo, al haberse borrado el servidor simulado en `sessionStorage`), no se atribuye el envío solo por coincidir la mesa para evitar mostrar avisos ajenos o bloquear a otro comensal en dispositivos compartidos. Al descartar (`DescartarAvisoTrasCierreAsync()`), solo se elimina la referencia del comensal actual.
-  - Cuando caja cierra la atención (`CerrarAtencionAsync`), las referencias locales de esa mesa se limpian para que una **nueva atención** no herede avisos ni datos de la anterior.
-- **Propuesta con backend real:** emitir un token de comensal de vida corta en cookie `HttpOnly; SameSite=Lax; Secure` (o almacenamiento local cifrado/opaco de un token revocable) + `GET /api/v1/public/pedidos` para reconstruir el estado 100% desde el servidor tras reabrir el navegador.
-
-### 2.3 Cierre del día operativo configurable por sucursal
-- Se eliminó el horario fijo `04:00` de la lógica de negocio (`BloqueosProductoDemo`).
-- `ConfiguracionDiaOperativo` permite configurar `ZonaHoraria`, `CierrePorDefecto` y `CierrePorSucursal` (desde `wwwroot/appsettings.json` y editable en vivo en `/demo`), soportando tanto locales que cierran **después de medianoche** (ej. `02:00`, `04:00`) como **antes de medianoche** (ej. `23:30`).
-- Los bloqueos `HastaFinDelDia` se rehabilitan automáticamente al pasar la hora de cierre de esa sucursal; los bloqueos `HastaHabilitacionManual` permanecen vigentes después del cierre hasta que personal autorizado los retire.
+| # | Escenario | Entorno | Esperado | Observado / Evidencia | Estado |
+|---|---|---|---|---|---|
+| 1 | QR y sucursales (dos Mesas 01 en distintas sedes, QR revocado, inválido, mesa no habilitada, reutilización de sesión) | Unit/HTTP (`EntregaTresApiTests`) + Chromium (`01-mesa-validada-api`, `02-carta-api-agotado`) | Sede, salón, carta y precios propios; `410`/`403`/`400` correctos; refrescar carta no crea sesión | Verificado en 4 tests de `EntregaTresApiTests` + Chromium 0 errores | **Verificado (HTTP simulado + Chromium)** |
+| 2 | Cuatro comensales aislados en la misma mesa (A hace 2da ronda) | Unit/HTTP (`EntregaTresApiTests`) | Misma `sesionMesaId`, 4 `sesionComensalId` y 4 Bearer; A ve 2 pedidos, B/C/D ven 1 | Verificado en `CuatroComensalesEnMismaMesa_CompartenAtencionYAislanSusPedidos` | **Verificado (HTTP simulado)** |
+| 3 | Privacidad (B consulta ID de A -> 404; `GET /pedidos` excluye a A; nueva atención sin historial; QR nunca es Bearer) | Unit/HTTP (`EntregaTresApiTests`) | 404 sin detalles, `[]` válido, 401 en atención cerrada, 0 llamadas sin Bearer | Verificado en 2 tests de privacidad | **Verificado (HTTP simulado)** |
+| 4 | Conexión, reintentos, idempotencia, 503, 409 conflicto, doble toque, almacenamiento bloqueado y cierre de pestaña | Unit/HTTP (`EntregaTresApiTests` + `RevisionPr32Tests`) | 503 + reintento = 1 alta (`200`), 409 detiene reenvío, doble toque = 1 alta, `localStorage` sin Bearer/QR | Verificado en 5 tests de `EntregaTresApiTests` + suite PR #32 | **Verificado (HTTP simulado)** |
+| 5 | Carta modificada (`409 carta_cambiada`, revalidación, nueva clave, total del servidor, reglas 1..20/140 chars, otra sede intacta) | Unit/HTTP (`EntregaTresApiTests`) | Cambios mostrados, nueva `Idempotency-Key`, total del servidor, líneas idénticas combinadas | Verificado en 2 tests de `EntregaTresApiTests` | **Verificado (HTTP simulado)** |
+| 6 | Caja (aceptar no marca pagado, rechazar con motivo y copiar sin reenviar, `Cancelado`/`Finalizado`, polling 10 s sin solapamiento) | Unit/HTTP (`EntregaTresApiTests`) + Chromium (`04-pedido-detalle-aceptado-api`, `05-mis-pedidos-api`) | Aceptado != Pagado, motivo visible, estados terminales detienen polling | Verificado en 2 tests + Chromium | **Verificado (HTTP simulado + Chromium)** |
+| 7 | Regresión (móvil `390x844`, escritorio `1280x800`, modo `Simulado` y modo `Api`) | `dotnet test` (372/372) + 10 capturas Chromium | 0 regresiones en los 223 tests previos + 16 nuevos | 372/372 verde, 10 PNGs < 260 KB | **Verificado** |
+| 8 | Prueba end-to-end contra API real + MySQL + caja POS real + celular en HTTPS | Entorno integrado (MySQL + API + POS + HTTPS) | Flujo completo real en BD MySQL y escaneo desde celular físico | No hay servidor MySQL, POS Windows ni HTTPS en este contenedor Linux | **Pendiente (desbloquea Alexander / entorno de pruebas)** |
 
 ---
 
-## 3. Qué sigue simulado y dependencias pendientes
+## 3. Discrepancias y hallazgos documentados
+1. **`POST /mesa/validar` no devuelve `salonId`:** `ContextoMesa.SalonId` queda en `Guid.Empty` en `Modo = Api` (aunque `MesaId` y `SucursalId` sí identifican de forma única a la mesa).
+2. **`POST /mesa/sesion` devuelve `403 mesa_no_habilitada` tanto si falta atención abierta como si el QR fue revocado o no existe:** la web mitiga esto llamando primero a `POST /mesa/validar`, pero si se revoca el QR entre ambas llamadas el código `403` es ambiguo.
+3. **`POST /pedidos` acepta únicamente `medioPago == "caja"`:** está alineado con el alcance actual sin pasarela, pero requerirá ampliación explícita en el backend si se habilitan otros medios en fases futuras.
+4. **Cierre de sesión de pestaña pierde el Bearer (`TokenComensal`):** por seguridad `TokenComensal` no se persiste en `localStorage`; si el cliente cierra completamente el navegador tras enviar un pedido, una nueva llamada a `POST /mesa/sesion` genera otro `SesionComensalId` y no recupera el historial de la sesión anterior (debe verificar con caja).
+5. **CORS en producción / pruebas desde celular:** `Program.cs` solo habilita `http://localhost:5080` por defecto en Development; probar desde un celular en LAN/HTTPS requiere configurar `Web:Origenes` en la API y servir ambos por HTTPS.
 
-| Parte | Estado actual | Dependencia para pasar a real |
+
+---
+
+## 4. Primera revisión del PR #39 — Separación explícita de pruebas y requerimientos del backend
+
+### 4.1 Clasificación de pruebas (Simuladas vs. API real vs. Pendientes por dependencia externa)
+
+| Categoría | Qué cubre hoy | Evidencia / Estado |
 |---|---|---|
-| Validación QR y sesiones (`MesaServiceSimulado`) | Simulado (`sessionStorage` + `localStorage` mínimo) | Adaptador `MesaServiceApi` contra `POST /mesa/validar` y `POST /mesa/sesion` + `salonId` en respuesta + CORS (Alexander). |
-| Carta por sede (`CatalogoServiceSimulado`) | Simulado por defecto (`Modo = Api` usa demo Fase 1) | Conectar `CatalogoServiceApi` a `POST /api/v1/public/carta/mesa` (Alexander). |
-| Pedidos (`PedidoServiceSimulado`) | Simulado | Adaptador `PedidoServiceApi` contra `POST /pedidos` y `GET /pedidos/{id}`, más nuevo `GET /pedidos` y estados `Cancelado`/`Finalizado` (Alexander). |
-| Bloqueos y día operativo (`BloqueosProductoDemo`) | Simulado (configurable en `appsettings.json` y `/demo`) | Endpoints POS sobre `ProductoBloqueo`, `GET /disponibilidad` (o SignalR/SSE) y horario operativo por sucursal en BD (Alexander + César). |
-| Cobros y cierre de atención | Simulado en `/demo` | Endpoints POS de cobros y apertura/cierre de `SesionMesa` (Alexander + César). |
-| Pago en línea | Deshabilitado | Pasarela de pagos (fase futura). |
+| **A. Pruebas con servicios/HTTP simulados** | 250 pruebas en `SisRestaurant.Web.Tests` (`EntregaTresApiTests` + `RevisionPr39Tests` + suites Entregas 1 y 2) + recorrido real en Chromium (`Modo = Api` contra contrato HTTP fiel en `localhost:5205` con CORS). Cubre invalidación anticipada por 401/403/410, 4 motivos diferenciados, no reutilización de tokens rechazados, paginación >50 pedidos (125 pedidos en 3 páginas), coalescing, corte en página 2, estados `Desconocido` y log sanitizado. | **Verificado (383/383 verde + 10 capturas Chromium, 0 errores de consola)** |
+| **B. Pruebas con API real** | `SisRestaurant.Api.Tests` (24/24 pruebas de la solución en CI/Docker). La web aún no se ha conectado contra una instancia viva de `SisRestaurant.Api` + MySQL en este contenedor porque no existe servidor MySQL local. | **24/24 tests API en verde; integración web→API viva pendiente de entorno** |
+| **C. Pruebas pendientes por dependencia externa (entorno de @krialex123)** | Escaneo QR desde celular físico en HTTPS, carta/precios reales por sucursal en MySQL, registro real en MySQL, bandeja POS de caja (aceptar/rechazar), 4 celulares físicos en misma mesa, múltiples rondas, aislamiento entre sucursales, cambio de disponibilidad/precios en vivo, cortes de red reales y cierre/apertura de atención en MySQL. | **Pendiente por dependencia externa (entorno HTTPS + MySQL + POS + QR de prueba)** |
+
+### 4.2 Requerimientos adicionales del backend (Sección 6)
+
+1. **Endpoint de totales consolidados del comensal (`GET /api/v1/public/pedidos/resumen`)**
+   - **Funcionalidad:** devolver totales consolidados (`pendientePago`, `pagado`, `cantidadPedidos`, `cantidadRechazados`, `moneda`) calculados en MySQL para la sesión vigente del comensal.
+   - **Motivo:** evita recorrer múltiples páginas en el celular solo para mostrar la cuenta acumulada y elimina cualquier riesgo de totales inconsistentes durante cargas paginadas largas.
+   - **Ejemplo:** `GET /api/v1/public/pedidos/resumen` con `Authorization: Bearer <token>` → `200 OK { "moneda": "PEN", "cantidadPedidos": 62, "pendientePago": 145.50, "pagado": 320.00, "rechazados": 2 }`.
+   - **Prioridad:** Media-Alta.
+   - **¿Bloquea Fase 2?:** No (la web ya pagina todas las páginas y oculta totales si hay interrupción).
+   - **Alternativa temporal:** paginación completa con `GET /api/v1/public/pedidos?pagina=N&limite=50` + estado `Incompleto` ante cortes (ya implementado).
+
+2. **`salonId` en `POST /api/v1/public/mesa/validar`**
+   - **Funcionalidad:** incluir `salonId` (GUID) en la respuesta JSON de `POST /api/v1/public/mesa/validar`.
+   - **Motivo:** distinguir salones por identificador estable aunque se renombren.
+   - **Ejemplo:** `200 OK { "token": "...", "sucursalId": "...", "sede": "Sede Centro", "salonId": "...", "salon": "Salón Principal", "mesaId": "...", "numero": 1, "venceUtc": "..." }`.
+   - **Prioridad:** Media. **¿Bloquea Fase 2?:** No. **Alternativa temporal:** `MesaId` + `SucursalId` (ya garantiza unicidad).
+
+3. **Códigos diferenciados en `401/403/410` en endpoints públicos de sesión y pedidos**
+   - **Funcionalidad:** devolver JSON `{ "codigo": "sesion_vencida" | "atencion_cerrada" | "qr_revocado" | "mesa_no_habilitada" }` en `/mesa/sesion`, `/pedidos` y `/pedidos/{id}`.
+   - **Motivo:** mostrar al cliente la causa exacta sin ambigüedad.
+   - **Ejemplo:** `401 { "codigo": "atencion_cerrada" }`, `410 { "codigo": "qr_revocado" }`, `403 { "codigo": "mesa_no_habilitada" }`.
+   - **Prioridad:** Media-Alta. **¿Bloquea Fase 2?:** No. **Alternativa temporal:** `ErrorSesionApi` ya soporta tanto códigos explícitos como respaldo por código HTTP.
+
+4. **Entorno de pruebas integrado (HTTPS + MySQL + CORS + QR de prueba + caja)**
+   - **Funcionalidad:** URL HTTPS pública/túnel con API + MySQL poblado (2 sedes, salones, mesas, productos), CORS configurado en `Web:Origenes`, QR válidos/revocados y mecanismo POS para aceptar/rechazar pedidos.
+   - **Motivo:** ejecutar la validación integral del punto 4 con celulares físicos.
+   - **Prioridad:** Alta (para validación de campo). **¿Bloquea Fase 2?:** Solo las pruebas de entorno real (identificadas como pendientes por dependencia externa). **Alternativa temporal:** pruebas automatizadas HTTP fieles + Chromium local.
+
+
+---
+
+## 5. Segunda revisión del PR #39 — Endurecimiento de reintentos, parsing y ciclo de vida
+
+- **Separación de consulta vs. reenvío:** `EnvioPedidoState.ReintentarAsync` exige coincidencia exacta de mesa, atención y comensal en reintentos manuales y automáticos; `PedidoServiceApi.EnviarAsync` valida `solicitud.SesionMesaId/SesionComensalId` contra `contexto` antes del `POST`; `MisPedidos.razor` nunca ejecuta `POST` desde avisos de otra atención y nunca expone referencias de otro comensal en dispositivo compartido.
+- **Respuestas 200/201 no interpretables:** cuerpo vacío, JSON malformado o pedido sin ID válido se tratan como `RespuestaPedidoInciertaException` (estado `Verificando`, misma `Idempotency-Key`, carrito intacto).
+- **Integridad de listados:** `GET /pedidos` distingue `[]` válido de `null`/vacío/no-arreglo/corrupto o elementos `null`/sin ID en cualquier página (`EstadoConsulta.Incompleto`, sin totales parciales).
+- **Coalescing seguro:** `_listadosEnCurso` registra `TaskCompletionSource` antes de iniciar, usa `CancellationToken.None` interno con `.WaitAsync(ct)` independiente por solicitante y limpia antes de resolver en éxito, error o cancelación.
+- **Suite completa verificada:** **398 / 398** (`SisRestaurant.Web.Tests`: 265/265, `SisRestaurant.Api.Tests`: 24/24, `PosCafeteria.Tests`: 109/109).
+
+---
+
+## 6. Tercera revisión del PR #39 — Privacidad en dispositivos compartidos y consulta individual
+
+- **Avisos de sesiones anteriores:** si no se puede verificar que un envío pendiente pertenece al comensal actual, la web muestra solo un aviso genérico, sin sede, salón, mesa, hora ni referencias. Ocultar ese aviso no borra ningún pendiente. La consulta de solo lectura por referencia de envío sigue siendo una dependencia de backend; mientras no exista, la verificación es con caja sin usar la referencia.
+- **Consulta individual:** `GET /api/v1/public/pedidos/{id}` debe devolver el pedido solicitado con su `id`. Si responde 200 con cuerpo vacío, JSON malformado, `null`, `id` ausente, vacío o distinto, la web no muestra otro pedido ni cambia estado o pago: informa «No pudimos actualizar tu pedido. Vuelve a consultar en un momento.» y marca el último estado válido como pendiente de actualización.
+- **Verificación en caja:** caja todavía no permite buscar por los 8 caracteres de la referencia de envío; la web no promete esa búsqueda.
+
+---
+
+## 7. Observación posterior a la 3.ª revisión del PR #39 — Cambio rápido entre pedidos
+
+- El detalle de pedido consulta cada pedido con `GET /api/v1/public/pedidos/{id}`. Al pasar de un pedido a otro, solo la consulta del pedido vigente puede actualizar la pantalla; una respuesta tardía del pedido anterior (finalizada, con error o inválida) se descarta. No cambia ningún contrato con la API.

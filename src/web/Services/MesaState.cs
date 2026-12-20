@@ -33,6 +33,12 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
 
     public ContextoMesa? Contexto { get; private set; }
 
+    /// <summary>Último motivo por el que el servidor invalidó la sesión (401/403/410), conservado para mostrar el mensaje diferenciado tras limpiar Contexto.</summary>
+    public EstadoSesionMesa? UltimaInvalidacion { get; private set; }
+
+    /// <summary>Mensaje diferenciado de la última invalidación informada por el servidor.</summary>
+    public string? MensajeInvalidacion { get; private set; }
+
     /// <summary>True si la última lectura o escritura del contexto en sessionStorage falló.</summary>
     public bool PersistenciaFallida { get; private set; }
 
@@ -129,6 +135,8 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
 
     public async Task EstablecerAsync(ContextoMesa contexto)
     {
+        UltimaInvalidacion = null;
+        MensajeInvalidacion = null;
         Contexto = contexto;
         var ok = await almacen.IntentarGuardarAsync(Clave, JsonSerializer.Serialize(contexto));
         if (contexto.Identidad is { } identidad)
@@ -146,8 +154,66 @@ public sealed class MesaState(ISesionAlmacen almacen, TimeProvider? reloj = null
     public async Task LimpiarAsync()
     {
         Contexto = null;
+        UltimaInvalidacion = null;
+        MensajeInvalidacion = null;
         PersistenciaFallida = !await almacen.IntentarEliminarAsync(Clave);
         OnChange?.Invoke();
+    }
+
+    /// <summary>
+    /// Limpia inmediatamente la sesión de memoria y de sessionStorage/localStorage cuando la API informa que dejó de estar
+    /// autorizada (401/403/410), conservando solo el motivo diferenciado para informar al cliente y ofrecer reescanear.
+    /// </summary>
+    public async Task InvalidarSesionActualAsync(EstadoSesionMesa motivo, string mensaje, string? tokenQr = null)
+    {
+        var tokenLimpio = (tokenQr ?? Contexto?.Token)?.Trim().ToLowerInvariant();
+        Contexto = null;
+        UltimaInvalidacion = motivo;
+        MensajeInvalidacion = mensaje;
+
+        var ok = await almacen.IntentarEliminarAsync(Clave);
+        if (!string.IsNullOrWhiteSpace(tokenLimpio))
+        {
+            var quitado = _identidades.Remove(tokenLimpio) | _identidades.Remove(ClaveTokenLocal(tokenLimpio));
+            if (quitado)
+            {
+                ok &= _identidades.Count == 0
+                    ? await almacen.IntentarEliminarAsync(ClaveIdentidades)
+                    : await almacen.IntentarGuardarAsync(ClaveIdentidades, JsonSerializer.Serialize(_identidades));
+            }
+
+            await EliminarIdentidadLocalAsync(tokenLimpio);
+        }
+
+        PersistenciaFallida = !ok;
+        OnChange?.Invoke();
+    }
+
+    private async Task EliminarIdentidadLocalAsync(string tokenLimpio)
+    {
+        if (almacenLocal is null)
+        {
+            return;
+        }
+
+        var (ok, json) = await almacenLocal.IntentarLeerAsync(ClaveIdentidadesLocal);
+        if (!ok || string.IsNullOrWhiteSpace(json))
+        {
+            return;
+        }
+
+        try
+        {
+            var mapa = JsonSerializer.Deserialize<Dictionary<string, IdentidadLocal>>(json) ?? [];
+            if (mapa.Remove(tokenLimpio) | mapa.Remove(ClaveTokenLocal(tokenLimpio)))
+            {
+                await GuardarIdentidadesLocalesAsync(mapa);
+            }
+        }
+        catch (JsonException)
+        {
+            await almacenLocal.IntentarEliminarAsync(ClaveIdentidadesLocal);
+        }
     }
 
     /// <summary>

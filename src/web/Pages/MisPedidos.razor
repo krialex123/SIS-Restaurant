@@ -1,10 +1,23 @@
 @page "/pedidos"
 @inherits ComponenteSuscrito
 @inject ToastState Toast
+@inject EstadoIntegracion Integracion
 
 <PageTitle>Mis pedidos · SIS-Restaurant</PageTitle>
 
-@if (Mesa.Contexto is not { } mesa)
+@if (_estado == EstadoConsulta.SesionInvalida || (Mesa.Contexto is null && Mesa.UltimaInvalidacion is not null))
+{
+    <div class="pagina-simple">
+        <a class="volver" href="">← Inicio</a>
+        <h1>Mis pedidos 📋</h1>
+        <div class="aviso bloqueo" role="alert">
+            <b>🔒 Necesitas volver a escanear el QR</b>
+            <p>@(_mensajeSesion ?? Mesa.MensajeInvalidacion ?? MensajesQr.EnvioBloqueado)</p>
+            <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
+        </div>
+    </div>
+}
+else if (Mesa.Contexto is not { } mesa)
 {
     <SinMesa />
 }
@@ -25,17 +38,18 @@ else
         {
             <div class="aviso otra-atencion" role="status">
                 <b>🔄 Tu pedido anterior pudo haberse registrado</b>
-                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm") · ref. <code>@trasCierre.ClaveIdempotencia[..8]</code>). Antes de volver a enviarlo, confírmalo abajo en «Mis pedidos» o con caja usando esa referencia para evitar duplicados.</p>
+                <p>Se cerró la pestaña mientras verificábamos un envío (Mesa @trasCierre.MesaNumero.ToString("D2") · @trasCierre.CreadoUtc.ToLocalTime().ToString("HH:mm")). @EnvioPedidoState.MensajeEnvioInciertoPropio Revisa también la lista de abajo.</p>
                 <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="DescartarTrasCierreAsync">Ya lo confirmé con caja / Mis pedidos</button></div>
             </div>
         }
 
-        @foreach (var otro in Envio.PendientesDeOtrasAtenciones)
+        @if (Envio.MostrarAvisoGenericoEnviosPrevios)
         {
             <div class="aviso otra-atencion" role="note">
-                <b>🗂️ Envío pendiente de otra mesa o atención</b>
-                <p>@otro.Contexto.Sede · @otro.Contexto.Salon · Mesa @otro.Contexto.Numero.ToString("D2") · atención #@ContextoMesa.Corto(otro.Contexto.SesionMesaId) · referencia <code>@otro.ClaveIdempotencia[..8]</code>. @EnvioPedidoState.MensajeOtraAtencion</p>
-                <div class="bloqueo-acciones"><button type="button" class="btn sec" disabled="@Envio.Enviando" @onclick="() => VerificarOtroAsync(otro)">Verificar ese envío (no crea otro pedido)</button></div>
+                <b>🗂️ Aviso de este dispositivo</b>
+                <p>@EnvioPedidoState.MensajeAvisoGenericoEnviosPrevios</p>
+                <p class="help">Por privacidad no mostramos datos de sesiones anteriores. Este envío no se reenvía desde aquí.</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="OcultarAvisoGenerico">Ocultar este aviso</button></div>
             </div>
         }
 
@@ -47,13 +61,26 @@ else
                 <div class="bloqueo-acciones"><a class="btn" href="">Volver a escanear el QR</a></div>
             </div>
         }
+        else if (_estado == EstadoConsulta.Incompleto)
+        {
+            <div class="aviso bloqueo" role="alert">
+                <b>📡 No pudimos cargar todos tus pedidos</b>
+                <p>@(_mensajeSesion ?? "Se interrumpió la conexión al recuperar el historial completo. Para evitar importes incompletos, los totales no se muestran hasta completar la consulta.")</p>
+                <div class="bloqueo-acciones"><button type="button" class="btn sec" @onclick="CargarAsync">Reintentar carga completa</button></div>
+            </div>
+        }
         else if (_lista is { Count: > 0 } lista)
         {
             var pendiente = lista.Where(p => p.PendienteDePago).Sum(p => p.Total);
-            var pagado = lista.Where(p => p.EstadoPago == EstadoPago.Pagado).Sum(p => p.Total);
+            var pagado = lista.Where(p => p.ConfirmadoPagado).Sum(p => p.Total);
+            var enVerificacion = lista.Count(p => p.TieneEstadoDesconocido);
             <div class="resumen cuenta-atencion" aria-label="Tu cuenta en esta atención">
                 <div class="resumen-fila"><span>Pendiente de pago</span><b class="num">@Moneda.Formato(pendiente)</b></div>
                 <div class="resumen-fila"><span>Pagado</span><b>@Moneda.Formato(pagado)</b></div>
+                @if (enVerificacion > 0)
+                {
+                    <p class="aviso bloqueo" role="alert">⚠️ Tienes @enVerificacion @(enVerificacion == 1 ? "pedido" : "pedidos") con estado en verificación con caja. Sus importes no se incluyen en estos totales hasta confirmarlos con caja.</p>
+                }
                 <div class="help">Se paga en caja: individual, en una cuenta agrupada o con la mesa completa. El pago en línea estará disponible más adelante.</div>
             </div>
             <div class="lista-pedidos">
@@ -64,7 +91,7 @@ else
                         <span>@p.RegistradoUtc.ToLocalTime().ToString("HH:mm")</span>
                         <b>@Moneda.Formato(p.Total)</b>
                         <span class="estado-chip estado-@p.Estado.ToString().ToLowerInvariant()">@TextosPedido.Estado(p.Estado)</span>
-                        <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p)</span>
+                        <span class="estado-pago @(p.EstadoPago == EstadoPago.Pagado ? "ok" : "pendiente")">@TextosPedido.Pago(p, Integracion.PedidosSimulados)</span>
                     </a>
                 }
             </div>
@@ -114,20 +141,17 @@ else
         var r = await Envio.ListarAsync();
         _estado = r.Estado;
         _mensajeSesion = r.Mensaje;
-        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida ? null : r.Pedidos;
+        _lista = r.Estado is EstadoConsulta.SinConexion or EstadoConsulta.SesionInvalida or EstadoConsulta.Incompleto ? null : r.Pedidos;
     }
 
     private Task DescartarTrasCierreAsync() => Envio.DescartarAvisoTrasCierreAsync();
 
-    private async Task VerificarOtroAsync(EnvioPendiente envio)
+    private void OcultarAvisoGenerico()
     {
-        var r = await Envio.ReintentarAsync(claveComensal: envio.Contexto.ClaveComensal);
-        Toast.Mostrar(r.Estado switch
+        // Solo oculta el aviso para el comensal actual: no borra ningún envío pendiente ni ejecuta POST.
+        if (Envio.OcultarAvisoGenericoEnviosPrevios())
         {
-            EstadoConfirmacion.Enviado => "✅ Ese pedido sí se registró en su atención. No se duplicó.",
-            EstadoConfirmacion.Verificando => "⏳ Seguimos sin respuesta. Inténtalo en un momento.",
-            _ => "ℹ️ " + (string.IsNullOrWhiteSpace(r.Mensaje) ? "Ese envío no se registró." : r.Mensaje),
-        }, esError: r.Estado != EstadoConfirmacion.Enviado);
-        await CargarAsync();
+            Toast.Mostrar("ℹ️ Aviso ocultado. No se borró ni se reenvió ningún pedido.");
+        }
     }
 }

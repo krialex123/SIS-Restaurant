@@ -14,7 +14,7 @@ for intento in {1..60}; do
   if consulta <<< 'SELECT 1' >/dev/null 2>&1; then break; fi
   sleep 2
 done
-for archivo in 001_central 002_pedidos 003_acceso_pos ejemplo comprobar; do
+for archivo in 001_central 002_pedidos 003_acceso_pos 004_bandeja_pos 005_recepcion_pos ejemplo comprobar; do
   consulta < "datos/mysql/$archivo.sql"
 done
 while IFS='|' read -r codigo sentencia; do
@@ -37,9 +37,15 @@ INSERT INTO MesaQr(EmpresaId,SucursalId,Id,MesaId,TokenHash)
  FROM Mesa;
 SQL
 dotnet build src/api/SisRestaurant.Api.csproj
-Pos__Habilitado=true Pedidos__Habilitados=true dotnet run --no-launch-profile --no-build --project src/api/SisRestaurant.Api.csproj -- --urls http://127.0.0.1:5196 &
+tls=$(mktemp -d)
+trap 'rm -rf "$tls"; docker rm -f "$id" >/dev/null || true' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+  -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
+export SIS_CERT_PRUEBA="$tls/cert.pem"
+Kestrel__Certificates__Default__Path="$tls/cert.pem" Kestrel__Certificates__Default__KeyPath="$tls/key.pem" \
+Pos__Habilitado=true Pedidos__Habilitados=true dotnet run --no-launch-profile --no-build --project src/api/SisRestaurant.Api.csproj -- --urls "http://127.0.0.1:5196;https://127.0.0.1:5197" &
 api=$!
-trap 'kill "$api" 2>/dev/null || true; docker rm -f "$id" >/dev/null || true' EXIT
+trap 'rm -rf "$tls"; kill "$api" 2>/dev/null || true; docker rm -f "$id" >/dev/null || true' EXIT
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5196/health/live
 python3 datos/mesa.py inicial
 consulta <<'SQL'
@@ -53,8 +59,18 @@ INSERT INTO AccesoPos(EmpresaId,SucursalId,DispositivoId,Huella,GestionMesas,Ges
  Nombre<>'Lectura',Nombre<>'Lectura',UTC_TIMESTAMP(6)+INTERVAL 1 HOUR FROM Dispositivo;
 SQL
 python3 datos/pos.py inicial
+python3 datos/bandeja.py sin_permiso
+consulta <<< "UPDATE AccesoPos SET VerPedidos=1,DecidirPedidos=GestionMesas"
+python3 datos/bandeja.py lectura
 consulta <<< "UPDATE AccesoPos SET RevocadoUtc=UTC_TIMESTAMP(6) WHERE GestionMesas=0"
 python3 datos/pos.py revocada
+consulta <<'SQL'
+INSERT INTO Dispositivo(EmpresaId,SucursalId,Id,Nombre)
+ SELECT EmpresaId,Id,UUID(),'Caja A2' FROM Sucursal WHERE Nombre='Cusco';
+INSERT INTO AccesoPos(EmpresaId,SucursalId,DispositivoId,Huella,VerPedidos,DecidirPedidos,VenceUtc)
+ SELECT EmpresaId,SucursalId,Id,UNHEX(SHA2(UNHEX(REPEAT('44',32)),256)),1,1,
+ UTC_TIMESTAMP(6)+INTERVAL 1 HOUR FROM Dispositivo WHERE Nombre='Caja A2';
+SQL
 # Fallo intencional al guardar el último registro de la transacción.
 consulta <<< "ALTER TABLE EventoSincronizacion ADD CONSTRAINT fallo_prueba CHECK (VersionPedido>1)"
 python3 datos/pedidos.py fallo
@@ -68,10 +84,6 @@ ALTER TABLE EventoSincronizacion DROP CHECK fallo_prueba;
 SQL
 python3 datos/pedidos.py inicial
 python3 datos/pos.py pendiente
-consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
-python3 datos/pedidos.py precio
-consulta <<< "INSERT INTO ProductoBloqueo(EmpresaId,SucursalId,Id,ProductoId,MotivoInterno,ActorId) SELECT EmpresaId,SucursalId,UUID(),ProductoId,'prueba',UUID() FROM ProductoSucursal WHERE Precio=26"
-python3 datos/pedidos.py bloqueo
 consulta <<'SQL'
 CREATE TEMPORARY TABLE ControlPedido (Ok INT NOT NULL CHECK (Ok=1));
 INSERT INTO ControlPedido SELECT COUNT(*)=1 AND MAX(Total)=50 FROM Pedido;
@@ -79,8 +91,52 @@ INSERT INTO ControlPedido SELECT COUNT(*)=1 AND MAX(PrecioUnitario)=25 FROM Pedi
 INSERT INTO ControlPedido SELECT COUNT(*)=1 FROM PedidoEstadoHistorial;
 INSERT INTO ControlPedido SELECT COUNT(*)=1 FROM SolicitudIdempotente;
 INSERT INTO ControlPedido SELECT COUNT(*)=1 FROM EventoSincronizacion;
-UPDATE ProductoSucursal SET Precio=25 WHERE Precio=26;
+ALTER TABLE EventoSincronizacion ADD CONSTRAINT fallo_decision CHECK (VersionPedido=1);
 SQL
+python3 datos/bandeja.py fallo
+consulta <<'SQL'
+CREATE TEMPORARY TABLE DecisionRevertida (Ok INT NOT NULL CHECK (Ok=1));
+INSERT INTO DecisionRevertida SELECT COUNT(*)=1 FROM Pedido WHERE Estado='pendienteAceptacion' AND VersionPedido=1;
+INSERT INTO DecisionRevertida SELECT COUNT(*)=1 FROM PedidoEstadoHistorial;
+ALTER TABLE EventoSincronizacion DROP CHECK fallo_decision;
+SQL
+python3 datos/bandeja.py decisiones
+python3 datos/pos.py pendiente
+consulta <<'SQL'
+CREATE TEMPORARY TABLE DecisionUnica (Ok INT NOT NULL CHECK (Ok=1));
+INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM Pedido WHERE VersionPedido=2 AND EstadoPago='PendienteEnCaja';
+INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM PedidoEstadoHistorial h JOIN Dispositivo d
+ ON d.EmpresaId=h.EmpresaId AND d.SucursalId=h.SucursalId AND h.ActorId=d.Id
+ WHERE h.VersionPedido=2 AND d.Nombre IN ('Caja A','Caja A2');
+INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM EventoSincronizacion WHERE VersionPedido=2;
+SQL
+SIS_PRUEBA_SYNC=sis_prueba dotnet run --project tests/Sincronizacion/Sincronizacion.csproj
+consulta <<'SQL'
+CREATE TEMPORARY TABLE ControlSync (Ok INT NOT NULL CHECK(Ok=1));
+INSERT INTO ControlSync SELECT COUNT(*)=12 FROM RecepcionEventoPos;
+INSERT INTO ControlSync SELECT COUNT(*)=12 FROM EventoSincronizacion;
+INSERT INTO ControlSync SELECT COUNT(*)=6 FROM Pedido WHERE EstadoPago='PendienteEnCaja';
+SQL
+# Probar una segunda instancia con el paquete de publicación real y cuotas independientes.
+bash despliegue/publicar.sh "$tls/publicada" https://127.0.0.1:5198
+(
+  Kestrel__Certificates__Default__Path="$tls/cert.pem" Kestrel__Certificates__Default__KeyPath="$tls/key.pem" \
+  SIS_ESCUCHA=127.0.0.1:5198 bash "$tls/publicada/iniciar.sh" &
+  carta=$!
+  trap 'kill "$carta" 2>/dev/null || true' EXIT
+  curl --cacert "$tls/cert.pem" --retry 20 --retry-connrefused --retry-delay 1 -fsS https://127.0.0.1:5198/health/live
+  python3 datos/carga.py
+)
+consulta <<'SQL'
+CREATE TEMPORARY TABLE ControlCarga (Ok INT NOT NULL CHECK(Ok=1));
+INSERT INTO ControlCarga SELECT COUNT(*)=26 FROM Pedido;
+INSERT INTO ControlCarga SELECT COUNT(*)=32 FROM EventoSincronizacion;
+SQL
+consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
+python3 datos/pedidos.py precio
+consulta <<< "INSERT INTO ProductoBloqueo(EmpresaId,SucursalId,Id,ProductoId,MotivoInterno,ActorId) SELECT EmpresaId,SucursalId,UUID(),ProductoId,'prueba',UUID() FROM ProductoSucursal WHERE Precio=26"
+python3 datos/pedidos.py bloqueo
+consulta <<< "UPDATE ProductoSucursal SET Precio=25 WHERE Precio=26"
 consulta <<< "UPDATE ProductoSucursal SET Publicado=0 WHERE Precio=25"
 python3 datos/mesa.py oculta
 python3 datos/pos.py rotacion

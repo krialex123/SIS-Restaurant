@@ -47,6 +47,15 @@ public enum EstadoConsulta
     NoEncontrado,
     SinConexion,
     SesionInvalida,
+
+    /// <summary>La consulta paginada se interrumpió antes de completarse: no se deben mostrar importes parciales como definitivos.</summary>
+    Incompleto,
+
+    /// <summary>
+    /// El servidor respondió a la consulta individual, pero la respuesta no se pudo interpretar (vacía, JSON malformado,
+    /// <c>null</c>, sin identificador o con un identificador distinto del solicitado). No se asume ningún cambio de estado ni pago.
+    /// </summary>
+    RespuestaInvalida,
 }
 
 public sealed record ResultadoConsultaPedido(
@@ -113,7 +122,8 @@ public sealed class EnvioPedidoState(
     MesaState mesa,
     RevalidacionCartaState carta,
     TimeProvider? reloj = null,
-    IAlmacenLocal? almacenLocal = null)
+    IAlmacenLocal? almacenLocal = null,
+    IMesaService? mesas = null)
 {
     /// <summary>Clave del envío pendiente de la entrega 2 (una sola para todo el navegador). Se migra al leerla.</summary>
     public const string ClaveEnvio = "sisweb.envio-pendiente";
@@ -136,6 +146,22 @@ public sealed class EnvioPedidoState(
         "No pudimos guardar la referencia de tu pedido en este navegador (almacenamiento bloqueado, modo privado o sin espacio). " +
         "Para no arriesgarnos a duplicarlo, no lo enviamos. Tu carrito se conserva: habilita el almacenamiento del sitio o pide ayuda al personal.";
 
+    /// <summary>Mensaje recuperable cuando la consulta individual de un pedido devuelve una respuesta inválida.</summary>
+    public const string MensajeConsultaInvalida =
+        "No pudimos actualizar tu pedido. Vuelve a consultar en un momento.";
+
+    /// <summary>Aviso para un envío incierto propio: caja todavía no puede buscar por la referencia de envío.</summary>
+    public const string MensajeEnvioInciertoPropio =
+        "No pudimos confirmar si tu pedido llegó. Antes de volver a pedir, consulta con caja para evitar duplicados.";
+
+    /// <summary>
+    /// Aviso genérico cuando hay envíos sin respuesta en este dispositivo cuya pertenencia al comensal actual no se puede
+    /// verificar. No incluye sede, salón, mesa, hora ni referencias: compartir una pestaña o dispositivo no acredita identidad.
+    /// </summary>
+    public const string MensajeAvisoGenericoEnviosPrevios =
+        "En este dispositivo quedó un envío sin confirmar de una sesión anterior. Si no reconoces haberlo hecho, no es tuyo. " +
+        "Si crees que tu pedido no llegó, consulta con caja antes de volver a pedir para evitar duplicados.";
+
     public const string MensajeOtraAtencion =
         "Ese envío es de otra mesa, atención o comensal: no se reintenta automáticamente para no mezclarlo con tu atención actual.";
 
@@ -145,6 +171,9 @@ public sealed class EnvioPedidoState(
     private readonly Dictionary<string, ReferenciaEnvioTrasCierre> _referenciasLocal = new(StringComparer.Ordinal);
     private bool _iniciado;
     private bool _lecturaFallida;
+
+    /// <summary>Comensales (ClaveComensal) que ocultaron el aviso genérico en esta sesión. No toca los pendientes.</summary>
+    private readonly HashSet<string> _avisosGenericosOcultos = new(StringComparer.Ordinal);
 
     /// <summary>Clave de almacenamiento del envío pendiente de un comensal en una atención.</summary>
     public static string ClaveEnvioDe(ContextoMesa contexto) => $"{ClaveEnvio}:{contexto.ClaveComensal}";
@@ -172,8 +201,49 @@ public sealed class EnvioPedidoState(
             ? propia
             : null;
 
+    /// <summary>
+    /// Envíos sin respuesta guardados en esta pestaña que NO pertenecen al comensal actual (otra mesa, otra atención o
+    /// otro comensal). Compartir pestaña o dispositivo no acredita identidad, así que la interfaz nunca muestra estos
+    /// envíos con sus datos: solo usa <see cref="MostrarAvisoGenericoEnviosPrevios"/>. Se conserva para diagnóstico y pruebas.
+    /// </summary>
     public IReadOnlyList<EnvioPendiente> PendientesDeOtrasAtenciones
-        => _pendientes.Where(p => p.Key != mesa.Contexto?.ClaveComensal).Select(p => p.Value).OrderBy(p => p.CreadoUtc).ToList();
+        => _pendientes
+            .Where(p => p.Key != mesa.Contexto?.ClaveComensal
+                        && !(mesa.Contexto is { SesionMesaId: { } actualMesa }
+                             && p.Value.Contexto.SesionMesaId == actualMesa
+                             && p.Value.Contexto.SesionComensalId != mesa.Contexto.SesionComensalId))
+            .Select(p => p.Value)
+            .OrderBy(p => p.CreadoUtc)
+            .ToList();
+
+    /// <summary>
+    /// True si hay envíos sin respuesta en este dispositivo que no se pueden atribuir al comensal actual y el comensal
+    /// actual no ocultó el aviso genérico. La vista solo muestra <see cref="MensajeAvisoGenericoEnviosPrevios"/>.
+    /// </summary>
+    public bool MostrarAvisoGenericoEnviosPrevios
+        => mesa.Contexto is { TieneSesion: true } actual
+           && !_avisosGenericosOcultos.Contains(actual.ClaveComensal)
+           && _pendientes.Keys.Any(k => k != actual.ClaveComensal);
+
+    /// <summary>
+    /// Oculta el aviso genérico SOLO para el comensal actual (en esta sesión de la pestaña). Nunca borra ni modifica
+    /// envíos pendientes, propios ni ajenos, y nunca ejecuta un POST.
+    /// </summary>
+    public bool OcultarAvisoGenericoEnviosPrevios()
+    {
+        if (mesa.Contexto is not { TieneSesion: true } actual)
+        {
+            return false;
+        }
+
+        var agregado = _avisosGenericosOcultos.Add(actual.ClaveComensal);
+        if (agregado)
+        {
+            OnChange?.Invoke();
+        }
+
+        return true;
+    }
 
     /// <summary>True si el navegador no deja leer o escribir los datos del envío (se informa al cliente).</summary>
     public bool AlmacenNoDisponible { get; private set; }
@@ -339,7 +409,7 @@ public sealed class EnvioPedidoState(
                 Lineas: carrito.LineasParaEnviar());
 
             // La clave se guarda ANTES de enviar y se comprueba que quedó guardada. Si no, no se envía.
-            var envio = new EnvioPendiente(Guid.NewGuid().ToString(), contexto, solicitud, _reloj.GetUtcNow(), 0);
+            var envio = new EnvioPendiente(Guid.NewGuid().ToString("D"), contexto, solicitud, _reloj.GetUtcNow(), 0);
             if (!await PersistirPendienteAsync(envio))
             {
                 AlmacenNoDisponible = true;
@@ -360,13 +430,13 @@ public sealed class EnvioPedidoState(
     /// <summary>
     /// Reintenta un envío incierto con la misma clave y el mismo contenido.
     /// </summary>
-    /// <param name="automatico">True cuando lo dispara la app (por ejemplo, al recargar): solo actúa sobre el envío de la
-    /// atención y comensal actuales.</param>
-    /// <param name="claveComensal">Envío de otra atención a verificar a pedido del cliente (<see cref="ContextoMesa.ClaveComensal"/>).
-    /// Se envía con su propio contexto: el servidor no lo mezcla con la atención actual.</param>
+    /// <param name="automatico">True cuando lo dispara la app (por ejemplo, al recargar).</param>
+    /// <param name="claveComensal">Clave opcional; tanto en reintentos manuales como automáticos solo se permite reenviar
+    /// si coincide exactamente con la mesa, atención y comensal actuales (nunca ejecuta POST para otra atención).</param>
     /// <param name="ct">Cancelación.</param>
     public async Task<ResultadoConfirmacion> ReintentarAsync(bool automatico = false, string? claveComensal = null, CancellationToken ct = default)
     {
+        _ = automatico;
         if (Enviando)
         {
             return new ResultadoConfirmacion(EstadoConfirmacion.EnCurso);
@@ -383,7 +453,12 @@ public sealed class EnvioPedidoState(
                 return Bloqueado(MotivoBloqueo.Ninguno);
             }
 
-            if (automatico && envio.Contexto.ClaveComensal != mesa.Contexto?.ClaveComensal)
+            if (mesa.Contexto is not { TieneSesion: true } actual
+                || envio.Contexto.ClaveComensal != actual.ClaveComensal
+                || envio.Contexto.SucursalId != actual.SucursalId
+                || envio.Contexto.MesaId != actual.MesaId
+                || envio.Solicitud.SesionMesaId != actual.SesionMesaId
+                || envio.Solicitud.SesionComensalId != actual.SesionComensalId)
             {
                 return new ResultadoConfirmacion(EstadoConfirmacion.Bloqueado, MotivoBloqueo.ContextoCambiado, Mensaje: MensajeOtraAtencion);
             }
@@ -397,13 +472,30 @@ public sealed class EnvioPedidoState(
         }
     }
 
+    /// <summary>
+    /// Antes descartaba el envío pendiente de otra mesa o atención. Tercera revisión del PR #39: un envío de otra mesa,
+    /// atención o comensal no se puede atribuir al comensal actual (compartir pestaña o dispositivo no acredita identidad),
+    /// así que NUNCA se borra desde aquí. Solo oculta el aviso genérico para el comensal actual, sin tocar pendientes
+    /// ajenos ni ejecutar POST. Devuelve siempre false: ningún pendiente se descarta.
+    /// </summary>
+    public async Task<bool> DescartarPendienteDeOtraAtencionAsync(string claveComensal)
+    {
+        await InicializarAsync();
+        _ = claveComensal;
+        // Solo se oculta el aviso en la vista del comensal actual; el pendiente (propio o ajeno) se conserva intacto.
+        OcultarAvisoGenericoEnviosPrevios();
+        return false;
+    }
+
     /// <summary>Consulta un pedido propio. Sin conexión no borra nada: la pantalla conserva el último estado.</summary>
     public async Task<ResultadoConsultaPedido> ConsultarAsync(Guid pedidoId, CancellationToken ct = default)
     {
         await InicializarAsync();
         if (mesa.Contexto is not { TieneSesion: true } contexto)
         {
-            return new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado);
+            return mesa.UltimaInvalidacion is { } motivo
+                ? new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: motivo, Mensaje: mesa.MensajeInvalidacion)
+                : new ResultadoConsultaPedido(EstadoConsulta.NoEncontrado);
         }
 
         try
@@ -415,7 +507,12 @@ public sealed class EnvioPedidoState(
         }
         catch (SesionPedidoInvalidaException ex)
         {
+            await InvalidarSesionPorServidorAsync(contexto, ex.Estado, ex.Message);
             return new ResultadoConsultaPedido(EstadoConsulta.SesionInvalida, Sesion: ex.Estado, Mensaje: ex.Message);
+        }
+        catch (ConsultaPedidoInvalidaException ex)
+        {
+            return new ResultadoConsultaPedido(EstadoConsulta.RespuestaInvalida, Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
@@ -429,7 +526,9 @@ public sealed class EnvioPedidoState(
         await InicializarAsync();
         if (mesa.Contexto is not { TieneSesion: true } contexto)
         {
-            return new ResultadoListaPedidos(EstadoConsulta.NoEncontrado, []);
+            return mesa.UltimaInvalidacion is { } motivo
+                ? new ResultadoListaPedidos(EstadoConsulta.SesionInvalida, [], Sesion: motivo, Mensaje: mesa.MensajeInvalidacion)
+                : new ResultadoListaPedidos(EstadoConsulta.NoEncontrado, []);
         }
 
         try
@@ -439,11 +538,50 @@ public sealed class EnvioPedidoState(
         }
         catch (SesionPedidoInvalidaException ex)
         {
+            await InvalidarSesionPorServidorAsync(contexto, ex.Estado, ex.Message);
             return new ResultadoListaPedidos(EstadoConsulta.SesionInvalida, [], Sesion: ex.Estado, Mensaje: ex.Message);
+        }
+        catch (ListadoPedidosIncompletoException ex)
+        {
+            return new ResultadoListaPedidos(EstadoConsulta.Incompleto, [], Mensaje: ex.Message);
         }
         catch (Exception ex) when (EsFalloDeRed(ex, ct))
         {
             return new ResultadoListaPedidos(EstadoConsulta.SinConexion, []);
+        }
+    }
+
+    /// <summary>
+    /// Invalida inmediatamente la sesión rechazada por el servidor en adaptador, memoria y sessionStorage, limpiando
+    /// el historial visible de esa sesión pero conservando la protección de envíos inciertos (sin reenvíos automáticos).
+    /// </summary>
+    public async Task InvalidarSesionPorServidorAsync(ContextoMesa contexto, EstadoSesionMesa motivo, string mensaje)
+    {
+        mesas?.InvalidarSesion(contexto);
+        var quitados = _misPedidos.RemoveAll(p => p.MesaClave == contexto.Clave
+            && (p.SesionComensalId is null || p.SesionComensalId == contexto.SesionComensalId));
+        if (quitados > 0)
+        {
+            await almacen.IntentarGuardarAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+        }
+
+        if (mesa.Contexto?.ClaveComensal == contexto.ClaveComensal)
+        {
+            await mesa.InvalidarSesionActualAsync(motivo, mensaje, contexto.Token);
+        }
+
+        OnChange?.Invoke();
+    }
+
+    /// <summary>Elimina del caché local los pedidos pertenecientes a atenciones anteriores para que una nueva atención nunca herede datos previos.</summary>
+    public async Task LimpiarHistorialDeOtrasAtencionesAsync(ContextoMesa nuevoContexto)
+    {
+        await InicializarAsync();
+        var quitados = _misPedidos.RemoveAll(p => p.MesaClave != nuevoContexto.Clave);
+        if (quitados > 0)
+        {
+            await almacen.IntentarGuardarAsync(ClavePedidos, JsonSerializer.Serialize(_misPedidos));
+            OnChange?.Invoke();
         }
     }
 
@@ -529,14 +667,15 @@ public sealed class EnvioPedidoState(
                     Mensaje: respuesta.Mensaje ?? "La carta cambió. Revisa tu pedido y vuelve a confirmar.");
 
             case EstadoEnvio.SesionInvalida:
-                await DescartarPendienteAsync(envio);
-                return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
-                    Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
-
             case EstadoEnvio.NoAutorizado:
+            {
                 await DescartarPendienteAsync(envio);
+                var motivoSesion = respuesta.Sesion ?? EstadoSesionMesa.Vencida;
+                var mensajeSesion = respuesta.Mensaje ?? MensajesQr.Sesion(motivoSesion);
+                await InvalidarSesionPorServidorAsync(envio.Contexto, motivoSesion, mensajeSesion);
                 return new ResultadoConfirmacion(EstadoConfirmacion.SesionInvalida, MotivoBloqueo.SesionVencida,
-                    Mensaje: respuesta.Mensaje ?? MensajesQr.EnvioBloqueado);
+                    Mensaje: mensajeSesion);
+            }
 
             case EstadoEnvio.ErrorAlmacenamiento:
             {
@@ -548,6 +687,11 @@ public sealed class EnvioPedidoState(
                 return new ResultadoConfirmacion(EstadoConfirmacion.Verificando, MotivoBloqueo.EnvioEnVerificacion,
                     Mensaje: respuesta.Mensaje ?? "No pudimos guardar tu pedido. Puedes reintentar con la misma referencia sin duplicar.");
             }
+
+            case EstadoEnvio.ConflictoIdempotencia:
+                await DescartarPendienteAsync(envio);
+                return new ResultadoConfirmacion(EstadoConfirmacion.Rechazado,
+                    Mensaje: respuesta.Mensaje ?? "Esa referencia ya corresponde a otro envío. Consulta «Mis pedidos» o verifica con caja antes de generar otra operación.");
 
             case EstadoEnvio.RestauranteNoDisponible:
                 await DescartarPendienteAsync(envio);
@@ -757,5 +901,5 @@ public sealed class EnvioPedidoState(
         => new(EstadoConfirmacion.SinRespaldo, MotivoBloqueo.AlmacenNoDisponible, Mensaje: MensajeSinRespaldo);
 
     private static bool EsFalloDeRed(Exception ex, CancellationToken ct)
-        => ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
+        => ex is HttpRequestException or RespuestaPedidoInciertaException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 }

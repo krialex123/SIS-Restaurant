@@ -20,7 +20,15 @@ else
                 <InfoMesa Contexto="contexto" />
             </div>
 
-            @if (!Mesa.SesionVigente)
+            @if (Revalidacion.Estado == EstadoCarta.SesionInvalida)
+            {
+                <div class="aviso bloqueo" role="alert">
+                    <b>🔒 Necesitas volver a escanear el QR</b>
+                    <p>@(Revalidacion.MensajeSesion ?? MensajesQr.EnvioBloqueado)</p>
+                    <div class="bloqueo-acciones"><button type="button" class="btn" @onclick="VolverAEscanearAsync">Volver a escanear el QR</button></div>
+                </div>
+            }
+            else if (!Mesa.SesionVigente)
             {
                 <AvisoQr Estado="EstadoQr.Vencido" Compacto="true" VolverAEscanear="VolverAEscanearAsync" />
             }
@@ -33,9 +41,12 @@ else
                     <button type="button" class="btn" @onclick="CargarAsync">Reintentar</button>
                 </div>
             }
-            else if (_carta is null)
+            else if (_carta is null && Revalidacion.Estado != EstadoCarta.SesionInvalida)
             {
                 <div class="carta-lista"><SkeletonLista /></div>
+            }
+            else if (_carta is null)
+            {
             }
             else
             {
