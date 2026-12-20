@@ -147,7 +147,32 @@ public static class PedidoEndpoints
             || clave == Guid.Empty || !Valida(p))
             return Results.UnprocessableEntity(new { codigo = "solicitud_invalida" });
 
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        for (var intento = 0; ; intento++)
+        {
+            try
+            {
+                return await RegistrarEnTransaccion(p, clave, db, http, ct);
+            }
+            catch (MySql.Data.MySqlClient.MySqlException error) when (error.Number == 1213)
+            {
+                // InnoDB ya anuló la transacción completa. Repetir con la misma clave y autorización.
+                if (intento >= 3)
+                {
+                    http.Response.Headers.RetryAfter = "1";
+                    return Results.Json(new { codigo = "central_ocupada" }, statusCode: 503);
+                }
+                await Task.Delay(Random.Shared.Next(15, 50) << intento, ct);
+            }
+        }
+    }
+
+    private static async Task<IResult> RegistrarEnTransaccion(Solicitud p, Guid clave, CentralDbContext db,
+        HttpContext http, CancellationToken ct)
+    {
+        // Autorizar bloquea la fila del comensal FOR UPDATE antes de la primera lectura consistente.
+        // Dos envíos del mismo comensal se serializan. Al consultar una clave ausente no bloqueamos
+        // el intervalo de inserción de otros comensales. La carta se lee en la misma instantánea.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var s = await Autorizar(db, http, ct);
         if (s is null || s.ComensalId != p.SesionComensalId || s.SesionMesaId != p.SesionMesaId)
             return Results.Unauthorized();
