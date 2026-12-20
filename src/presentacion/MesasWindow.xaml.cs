@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -15,38 +15,60 @@ public partial class MesasWindow : Window
         int Capacidad,
         string Estado,
         bool QrActivo,
-        decimal Consumo)
+        decimal Consumo,
+        string? CodigoPersonalizado = null,
+        string? IndicadorOperativo = null)
     {
-        public string EtiquetaMesa => $"Mesa {Numero:00}";
+        public string EtiquetaMesa => string.IsNullOrWhiteSpace(CodigoPersonalizado)
+            ? $"Mesa {Numero:00}"
+            : CodigoPersonalizado;
+
         public string CapacidadTexto => $"Capacidad: {Capacidad} personas";
-        public string DetalleQr => QrActivo ? "QR de mesa: activo (simulado)" : "QR de mesa: inactivo";
+
+        public string DetalleQr
+        {
+            get
+            {
+                var qr = QrActivo ? "QR activo" : "QR inactivo";
+                return string.IsNullOrWhiteSpace(IndicadorOperativo)
+                    ? $"Mesa · {qr}"
+                    : $"{IndicadorOperativo} · {qr}";
+            }
+        }
+
         public string ConsumoTexto => Consumo > 0 ? $"S/ {Consumo:0.00}" : "Sin consumo";
 
         public Brush BordeEstado => Estado switch
         {
-            "Libre" => CrearBrush("#22C55E"),
-            "Ocupada" => CrearBrush("#DC2626"),
+            "Disponible" or "Libre" => CrearBrush("#15803D"),
+            "Ocupada" => CrearBrush("#8B1E1E"),
+            "Reservada" => CrearBrush("#1D4ED8"),
+            "Fuera de servicio" => CrearBrush("#475569"),
             "QR activo" => CrearBrush("#2563EB"),
-            "Por cobrar" => CrearBrush("#D97706"),
-            _ => CrearBrush("#D1D5DB")
+            "Por cobrar" => CrearBrush("#B45309"),
+            _ => CrearBrush("#CBD5E1")
         };
 
         public Brush FondoEstado => Estado switch
         {
-            "Libre" => CrearBrush("#DCFCE7"),
+            "Disponible" or "Libre" => CrearBrush("#DCFCE7"),
             "Ocupada" => CrearBrush("#FEE2E2"),
+            "Reservada" => CrearBrush("#DBEAFE"),
+            "Fuera de servicio" => CrearBrush("#E2E8F0"),
             "QR activo" => CrearBrush("#DBEAFE"),
             "Por cobrar" => CrearBrush("#FEF3C7"),
-            _ => CrearBrush("#F3F4F6")
+            _ => CrearBrush("#F1F5F9")
         };
 
         public Brush TextoEstado => Estado switch
         {
-            "Libre" => CrearBrush("#166534"),
-            "Ocupada" => CrearBrush("#991B1B"),
+            "Disponible" or "Libre" => CrearBrush("#166534"),
+            "Ocupada" => CrearBrush("#8B1E1E"),
+            "Reservada" => CrearBrush("#1E40AF"),
+            "Fuera de servicio" => CrearBrush("#334155"),
             "QR activo" => CrearBrush("#1E40AF"),
             "Por cobrar" => CrearBrush("#92400E"),
-            _ => CrearBrush("#374151")
+            _ => CrearBrush("#0F172A")
         };
 
         private static Brush CrearBrush(string hex) =>
@@ -61,18 +83,22 @@ public partial class MesasWindow : Window
     {
         InitializeComponent();
 
+        const string salonExtenso = "Salón Panorámico de Eventos y Grupos";
+
         _mesas =
         [
-            new(1, "Salón Principal", 4, "Libre", false, 0m),
-            new(2, "Salón Principal", 4, "Ocupada", true, 84.50m),
-            new(3, "Salón Principal", 2, "QR activo", true, 26.00m),
-            new(4, "Salón Principal", 6, "Por cobrar", true, 142.00m),
-            new(5, "Terraza", 4, "Libre", false, 0m),
-            new(6, "Terraza", 2, "Ocupada", true, 52.00m),
-            new(7, "Terraza", 4, "QR activo", true, 38.00m),
-            new(8, "Segundo Piso", 6, "Libre", false, 0m),
-            new(9, "Segundo Piso", 4, "Por cobrar", true, 96.50m),
-            new(10, "Segundo Piso", 8, "Ocupada", true, 210.00m)
+            new(1, "Salón Principal", 4, "Disponible", false, 0m, "M-01", null),
+            new(2, "Salón Principal", 4, "Ocupada", true, 84.50m, "M-02", "En preparación"),
+            new(3, "Salón Principal", 2, "Ocupada", true, 26.00m, "M-03", "Pend. aceptación"),
+            new(4, "Salón Principal", 6, "Ocupada", true, 142.00m, "M-04", "Pend. cobro"),
+            new(5, "Terraza", 4, "Disponible", false, 0m, "T-05", null),
+            new(6, "Terraza", 2, "Ocupada", true, 52.00m, "T-06", "Listo"),
+            new(7, "Terraza", 4, "Reservada", false, 0m, "T-10", null),
+            new(8, "Segundo Piso", 6, "Fuera de servicio", false, 0m, "P2-08", null),
+            new(9, salonExtenso, 8, "Ocupada", true, 315.00m, "VIP-1", "Pend. cobro"),
+            new(10, salonExtenso, 6, "Reservada", true, 0m, "VIP-2", "Pend. aceptación"),
+            new(11, salonExtenso, 10, "Disponible", false, 0m, "VIP-10", null),
+            new(12, "Segundo Piso", 4, "Ocupada", true, 96.50m, "P2-12", "En preparación")
         ];
 
         _salones = ["Todos", .. _mesas.Select(m => m.SalonNombre).Distinct()];
@@ -124,10 +150,12 @@ public partial class MesasWindow : Window
         if (sender is Button { Tag: MesaPrototipo mesa })
         {
             TxtSeleccion.Text =
-                $"Seleccionada: {mesa.EtiquetaMesa} ({mesa.SalonNombre}) · Estado: {mesa.Estado} · {mesa.ConsumoTexto} [Datos ficticios]";
+                $"Seleccionada: {mesa.EtiquetaMesa} ({mesa.SalonNombre}) · Estado: {mesa.Estado} · {mesa.ConsumoTexto}";
         }
     }
 
-    private void BtnCerrar_Click(object sender, RoutedEventArgs e) => Close();
+    private void BtnCerrar_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
 }
-
