@@ -14,7 +14,7 @@ for intento in {1..60}; do
   if consulta <<< 'SELECT 1' >/dev/null 2>&1; then break; fi
   sleep 2
 done
-for archivo in 001_central 002_pedidos 003_acceso_pos 004_bandeja_pos ejemplo comprobar; do
+for archivo in 001_central 002_pedidos 003_acceso_pos 004_bandeja_pos 005_recepcion_pos ejemplo comprobar; do
   consulta < "datos/mysql/$archivo.sql"
 done
 while IFS='|' read -r codigo sentencia; do
@@ -103,6 +103,13 @@ INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM PedidoEstadoHistorial h JOIN Di
  ON d.EmpresaId=h.EmpresaId AND d.SucursalId=h.SucursalId AND h.ActorId=d.Id
  WHERE h.VersionPedido=2 AND d.Nombre IN ('Caja A','Caja A2');
 INSERT INTO DecisionUnica SELECT COUNT(*)=3 FROM EventoSincronizacion WHERE VersionPedido=2;
+SQL
+SIS_PRUEBA_SYNC=sis_prueba dotnet run --project tests/Sincronizacion/Sincronizacion.csproj
+consulta <<'SQL'
+CREATE TEMPORARY TABLE ControlSync (Ok INT NOT NULL CHECK(Ok=1));
+INSERT INTO ControlSync SELECT COUNT(*)=12 FROM RecepcionEventoPos;
+INSERT INTO ControlSync SELECT COUNT(*)=12 FROM EventoSincronizacion;
+INSERT INTO ControlSync SELECT COUNT(*)=6 FROM Pedido WHERE EstadoPago='PendienteEnCaja';
 SQL
 consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
 python3 datos/pedidos.py precio
