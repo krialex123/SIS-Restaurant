@@ -94,6 +94,12 @@ try
         try { await ajena.SincronizarAsync(); throw new Exception("Faltó rechazar el origen"); }
         catch (InvalidDataException) { }
     }
+    var inicial = ResumenPedidoQr.Desde(local.Leer().Single(x => x.Id == a));
+    Verificar(inicial.PuedeDecidir && inicial.Coincide(inicial.Numero.ToLowerInvariant()) &&
+        inicial.Coincide($"Mesa {inicial.MesaNumero:00}") &&
+        inicial.Total == inicial.Lineas.Sum(x => x.Subtotal), "Detalle de caja");
+    Verificar(!ResumenPedidoQr.Desde(local.Leer().Single(x => x.Id == a) with { PuedeDecidir = false }).PuedeDecidir,
+        "Acciones visibles en modo lectura");
     local.Encolar(a, true);
     local.Encolar(b, false, "Sin stock");
     using (var caido = new SincronizadorPedidos(local, new Uri("http://127.0.0.1:1/"), clave))
@@ -108,6 +114,9 @@ try
     await Caja($"api/v1/pos/pedidos/{b}/decision", '4', new { aceptar = true });
     var reabierta = new BandejaQrLocal(ruta, empresa, sucursal, dispositivo);
     Verificar(reabierta.Leer().Count(x => x.ResultadoDecision == "pendiente") == 2, "Cola perdida");
+    var cola = reabierta.Leer().Select(ResumenPedidoQr.Desde).ToList();
+    Verificar(cola.Single(x => x.Id == a) is { AceptarLocal: true, PuedeDecidir: false } &&
+        cola.Single(x => x.Id == b) is { AceptarLocal: false, PuedeDecidir: false }, "Acciones duplicadas");
     using var reinicio = new SincronizadorPedidos(reabierta, raiz, clave);
     await reinicio.SincronizarAsync();
     var tercero = await Crear();
@@ -121,6 +130,9 @@ try
     Verificar(filas.Single(x => x.Id == b) is { Estado: "Aceptado", ResultadoDecision: "conflicto" }, "Conflicto");
     Verificar(filas.Single(x => x.Id == tercero) is { Estado: "Rechazado", ResultadoDecision: "confirmada" }, "Rechazo");
     Verificar((await Caja(eventos, '1')).GetProperty("eventos").GetArrayLength() == 0, "Pendientes");
+    var vista = filas.Select(ResumenPedidoQr.Desde).ToList();
+    Verificar(vista.All(x => !x.PuedeDecidir) && vista.Single(x => x.Id == b).Situacion.Contains("Conflicto")
+        && vista.Single(x => x.Id == tercero).MotivoRechazo == "Cocina cerrada", "Estado final de caja");
     Console.WriteLine("OK sincronización: 6 pedidos, 12 versiones, desconexión, reapertura, conflicto y reintento.");
 }
 finally { File.Delete(ruta); }

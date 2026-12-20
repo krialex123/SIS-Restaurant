@@ -3,7 +3,11 @@ using System.Text.Json;
 
 namespace PosCafeteria.Infraestructura.Servicios;
 
-public sealed record PedidoLocalQr(Guid Id, long Version, string Estado, string Datos, string? ResultadoDecision);
+public sealed record PedidoLocalQr(Guid Id, long Version, string Estado, string Datos, string? ResultadoDecision)
+{
+    public bool PuedeDecidir { get; init; }
+    public bool? AceptarLocal { get; init; }
+}
 internal sealed record DecisionLocal(Guid PedidoId, bool Aceptar, string? Motivo);
 
 /// <summary>La bandeja y la cola usan el archivo existente del POS, sin migrarlo al iniciar.</summary>
@@ -66,16 +70,20 @@ public sealed class BandejaQrLocal
     {
         using var db = Abrir();
         using var cmd = Comando(db, null, """
-            SELECT p.Id,p.Version,p.Estado,p.Datos,d.Resultado
+            SELECT p.Id,p.Version,p.Estado,p.Datos,d.Resultado,d.Aceptar,o.Decidir
             FROM PedidoQrLocal p LEFT JOIN DecisionQrPendiente d ON d.PedidoId=p.Id
-            WHERE EXISTS (SELECT 1 FROM OrigenPedidosQr WHERE EmpresaId=$e AND SucursalId=$s AND DispositivoId=$d)
+            JOIN OrigenPedidosQr o ON o.EmpresaId=$e AND o.SucursalId=$s AND o.DispositivoId=$d
             ORDER BY p.ActualizadoUtc DESC,p.Id
             """);
         using var r = cmd.ExecuteReader();
         var filas = new List<PedidoLocalQr>();
         while (r.Read())
             filas.Add(new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetString(2),
-                r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)));
+                r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4))
+            {
+                AceptarLocal = r.IsDBNull(5) ? null : r.GetBoolean(5),
+                PuedeDecidir = r.GetBoolean(6)
+            });
         return filas;
     }
 
