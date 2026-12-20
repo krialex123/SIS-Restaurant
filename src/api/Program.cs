@@ -12,6 +12,7 @@ if (!string.IsNullOrWhiteSpace(central))
 
 // Documentación de la API.
 builder.Services.AddOpenApi();
+builder.Services.AddDataProtection();
 
 // Monitoreo del servicio.
 builder.Services.AddHealthChecks();

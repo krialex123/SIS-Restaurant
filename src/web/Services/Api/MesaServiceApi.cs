@@ -96,7 +96,11 @@ public sealed class MesaServiceApi(
 
         try
         {
-            using var respSesion = await http.PostAsJsonAsync(RutaSesion, new SolicitudQrApi(limpio), JsonOpciones, ct);
+            // El identificador selecciona la cookie HttpOnly. La API verifica su contenido y vigencia.
+            var recuperar = anterior is not null && !_identidadesRechazadas.Contains(anterior)
+                ? anterior.SesionComensalId : (Guid?)null;
+            using var respSesion = await http.PostAsJsonAsync(RutaSesion,
+                new AperturaApi(limpio, recuperar), JsonOpciones, ct);
             if (!respSesion.IsSuccessStatusCode)
             {
                 var estado = await ClasificarErrorQrAsync(respSesion, ct);
@@ -226,6 +230,7 @@ public sealed class MesaServiceApi(
     private static bool EsErrorDeRed(Exception ex, CancellationToken ct)
         => ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 
+    private sealed record AperturaApi(string Token, Guid? ComensalAnterior);
     private sealed record SolicitudQrApi(string Token);
     private sealed record ErrorCodigoApi(string? Codigo);
 

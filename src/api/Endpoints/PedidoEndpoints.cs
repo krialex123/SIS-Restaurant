@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Data;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -22,7 +23,9 @@ public static class PedidoEndpoints
         grupo.MapGet("/pedidos/{id:guid}", Consultar).RequireRateLimiting(LimitesPublicos.Consultas);
     }
 
-    private static async Task<IResult> Iniciar(MesaEndpoints.SolicitudQr qr, CentralDbContext db,
+    public sealed record Apertura(string? Token, Guid? ComensalAnterior = null);
+
+    private static async Task<IResult> Iniciar(Apertura qr, CentralDbContext db, IDataProtectionProvider proteccion,
         HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -49,13 +52,58 @@ public static class PedidoEndpoints
             return Results.Json(new { codigo = "qr_revocado" }, statusCode: StatusCodes.Status410Gone);
         if (mesa.SesionMesaId is not Guid sesionMesaId)
             return Results.Json(new { codigo = "mesa_no_habilitada" }, statusCode: StatusCodes.Status403Forbidden);
+        // Solo la carta servida en el mismo origen HTTPS puede solicitar la recuperación.
+        var navegador = http.Request.IsHttps && http.Request.Headers["Sec-Fetch-Site"] == "same-origin";
+        var protector = proteccion.CreateProtector("SisRestaurant.Comensal.v1", mesa.QrId.ToString("N"), sesionMesaId.ToString("N"));
+        if (navegador && qr.ComensalAnterior is Guid anterior &&
+            http.Request.Cookies.TryGetValue(NombreCookie(anterior), out var valor) &&
+            LeerCredencial(protector, valor) is string previa)
+        {
+            var huella = TokenMesa.CalcularHash(previa);
+            var vigencias = await db.Database.SqlQuery<DateTime>($"""
+                SELECT VenceUtc AS Value FROM SesionComensal
+                WHERE EmpresaId={mesa.EmpresaId} AND SucursalId={mesa.SucursalId}
+                  AND Id={anterior} AND SesionMesaId={sesionMesaId} AND MesaQrId={mesa.QrId}
+                  AND TokenHash={huella} AND RevocadaUtc IS NULL AND VenceUtc>UTC_TIMESTAMP(6)
+                """).ToListAsync(ct);
+            if (vigencias.Count == 1)
+            {
+                await tx.CommitAsync(ct);
+                return Results.Ok(new { sesionMesaId, sesionComensalId = anterior, token = previa,
+                    venceUtc = DateTime.SpecifyKind(vigencias[0], DateTimeKind.Utc) });
+            }
+        }
+
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO SesionComensal(EmpresaId,SucursalId,Id,SesionMesaId,MesaQrId,TokenHash,VenceUtc)
             VALUES({mesa.EmpresaId},{mesa.SucursalId},{id},{sesionMesaId},{mesa.QrId},
                    {TokenMesa.CalcularHash(token)},{vence})
             """, ct);
         await tx.CommitAsync(ct);
+        if (navegador)
+        {
+            http.Response.Cookies.Append(NombreCookie(id), protector.Protect(token), new CookieOptions
+            {
+                HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", Expires = vence
+            });
+        }
         return Results.Ok(new { sesionMesaId, sesionComensalId = id, token, venceUtc = vence });
+    }
+
+    private static string NombreCookie(Guid id) => $"__Host-sis-{id:N}";
+
+    private static string? LeerCredencial(IDataProtector protector, string valor)
+    {
+        try
+        {
+            var token = protector.Unprotect(valor);
+            return TokenMesa.EsValido(token) ? token : null;
+        }
+        catch (CryptographicException)
+        {
+            // Cookie alterada, de otra atención o protegida con claves que ya no están disponibles.
+            return null;
+        }
     }
 
     private static async Task<Sesion?> Autorizar(CentralDbContext db, HttpContext http, CancellationToken ct)
