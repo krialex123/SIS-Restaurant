@@ -117,6 +117,21 @@ INSERT INTO ControlSync SELECT COUNT(*)=12 FROM RecepcionEventoPos;
 INSERT INTO ControlSync SELECT COUNT(*)=12 FROM EventoSincronizacion;
 INSERT INTO ControlSync SELECT COUNT(*)=6 FROM Pedido WHERE EstadoPago='PendienteEnCaja';
 SQL
+# Probar una segunda instancia con el paquete de publicación real y cuotas independientes.
+bash despliegue/publicar.sh "$tls/publicada" https://127.0.0.1:5198
+(
+  Kestrel__Certificates__Default__Path="$tls/cert.pem" Kestrel__Certificates__Default__KeyPath="$tls/key.pem" \
+  SIS_ESCUCHA=127.0.0.1:5198 bash "$tls/publicada/iniciar.sh" &
+  carta=$!
+  trap 'kill "$carta" 2>/dev/null || true' EXIT
+  curl --cacert "$tls/cert.pem" --retry 20 --retry-connrefused --retry-delay 1 -fsS https://127.0.0.1:5198/health/live
+  python3 datos/carga.py
+)
+consulta <<'SQL'
+CREATE TEMPORARY TABLE ControlCarga (Ok INT NOT NULL CHECK(Ok=1));
+INSERT INTO ControlCarga SELECT COUNT(*)=26 FROM Pedido;
+INSERT INTO ControlCarga SELECT COUNT(*)=32 FROM EventoSincronizacion;
+SQL
 consulta <<< "UPDATE ProductoSucursal SET Precio=26 WHERE Precio=25"
 python3 datos/pedidos.py precio
 consulta <<< "INSERT INTO ProductoBloqueo(EmpresaId,SucursalId,Id,ProductoId,MotivoInterno,ActorId) SELECT EmpresaId,SucursalId,UUID(),ProductoId,'prueba',UUID() FROM ProductoSucursal WHERE Precio=26"
