@@ -16,42 +16,46 @@ public static class PedidoEndpoints
     public static void MapPedidoEndpoints(this WebApplication app)
     {
         var grupo = app.MapGroup("/api/v1/public").WithTags("Pedidos de mesa");
-        grupo.MapPost("/mesa/sesion", Iniciar);
-        grupo.MapPost("/pedidos", Registrar);
-        grupo.MapGet("/pedidos", Listar);
-        grupo.MapGet("/pedidos/{id:guid}", Consultar);
+        grupo.MapPost("/mesa/sesion", Iniciar).RequireRateLimiting(LimitesPublicos.Sesiones);
+        grupo.MapPost("/pedidos", Registrar).RequireRateLimiting(LimitesPublicos.Envios);
+        grupo.MapGet("/pedidos", Listar).RequireRateLimiting(LimitesPublicos.Consultas);
+        grupo.MapGet("/pedidos/{id:guid}", Consultar).RequireRateLimiting(LimitesPublicos.Consultas);
     }
 
     private static async Task<IResult> Iniciar(MesaEndpoints.SolicitudQr qr, CentralDbContext db,
         HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!TokenMesa.EsValido(qr.Token)) return Results.BadRequest();
+        if (!TokenMesa.EsValido(qr.Token)) return Results.BadRequest(new { codigo = "qr_invalido" });
         var hash = TokenMesa.CalcularHash(qr.Token!);
         var token = TokenMesa.Generar();
         var id = Guid.NewGuid();
         var vence = DateTime.UtcNow.AddHours(2);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var mesas = await db.Database.SqlQuery<MesaAbierta>($"""
-            SELECT q.EmpresaId, q.SucursalId, q.Id AS QrId, sm.Id AS SesionMesaId
+            SELECT q.EmpresaId, q.SucursalId, q.Id AS QrId, q.RevocadoUtc, sm.Id AS SesionMesaId
             FROM MesaQr q
-            JOIN SesionMesa sm ON sm.EmpresaId=q.EmpresaId AND sm.SucursalId=q.SucursalId AND sm.MesaId=q.MesaId
+            LEFT JOIN SesionMesa sm ON sm.EmpresaId=q.EmpresaId AND sm.SucursalId=q.SucursalId AND sm.MesaId=q.MesaId
+                 AND sm.CierreUtc IS NULL AND sm.InicioUtc<=UTC_TIMESTAMP(6)
             JOIN Mesa m ON m.EmpresaId=q.EmpresaId AND m.SucursalId=q.SucursalId AND m.Id=q.MesaId
             JOIN Salon l ON l.EmpresaId=m.EmpresaId AND l.SucursalId=m.SucursalId AND l.Id=m.SalonId
             JOIN Sucursal s ON s.EmpresaId=q.EmpresaId AND s.Id=q.SucursalId
             JOIN Empresa e ON e.Id=s.EmpresaId
-            WHERE q.TokenHash={hash} AND q.RevocadoUtc IS NULL AND sm.CierreUtc IS NULL
-              AND sm.InicioUtc<=UTC_TIMESTAMP(6) AND m.Activa AND l.Activo AND s.Activa AND e.Activa
+            WHERE q.TokenHash={hash} AND m.Activa AND l.Activo AND s.Activa AND e.Activa
             """).ToListAsync(ct);
         var mesa = mesas.SingleOrDefault();
-        if (mesa is null) return Results.Json(new { codigo = "mesa_no_habilitada" }, statusCode: 403);
+        if (mesa is null) return Results.NotFound(new { codigo = "qr_invalido" });
+        if (mesa.RevocadoUtc is not null)
+            return Results.Json(new { codigo = "qr_revocado" }, statusCode: StatusCodes.Status410Gone);
+        if (mesa.SesionMesaId is not Guid sesionMesaId)
+            return Results.Json(new { codigo = "mesa_no_habilitada" }, statusCode: StatusCodes.Status403Forbidden);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO SesionComensal(EmpresaId,SucursalId,Id,SesionMesaId,MesaQrId,TokenHash,VenceUtc)
-            VALUES({mesa.EmpresaId},{mesa.SucursalId},{id},{mesa.SesionMesaId},{mesa.QrId},
+            VALUES({mesa.EmpresaId},{mesa.SucursalId},{id},{sesionMesaId},{mesa.QrId},
                    {TokenMesa.CalcularHash(token)},{vence})
             """, ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(new { mesa.SesionMesaId, sesionComensalId = id, token, venceUtc = vence });
+        return Results.Ok(new { sesionMesaId, sesionComensalId = id, token, venceUtc = vence });
     }
 
     private static async Task<Sesion?> Autorizar(CentralDbContext db, HttpContext http, CancellationToken ct)
@@ -233,7 +237,7 @@ public static class PedidoEndpoints
         }).ToList();
     }
 
-    private sealed record MesaAbierta(Guid EmpresaId, Guid SucursalId, Guid QrId, Guid SesionMesaId);
+    private sealed record MesaAbierta(Guid EmpresaId, Guid SucursalId, Guid QrId, DateTime? RevocadoUtc, Guid? SesionMesaId);
     private sealed record Sesion(Guid EmpresaId, Guid SucursalId, Guid ComensalId, Guid SesionMesaId,
         string Sede, int MesaNumero, string Moneda, long VersionCarta);
     private sealed record Previa(Guid PedidoId, byte[] Huella);

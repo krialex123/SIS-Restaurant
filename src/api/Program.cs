@@ -24,12 +24,15 @@ builder.Services.AddCors(cors => cors.AddPolicy("CartaWeb", politica =>
         politica.WithOrigins(origenes)
             .WithMethods("GET", "POST")
             .WithHeaders("Content-Type", "Authorization", "Idempotency-Key")
-            .WithExposedHeaders("Location");
+            .WithExposedHeaders("Location", "Retry-After");
 }));
 
+builder.AgregarLimitesPublicos();
 var app = builder.Build();
+app.UseRouting();
 app.UseWhen(http => http.Request.Path.StartsWithSegments("/api/v1/public"),
     rama => rama.UseCors("CartaWeb"));
+app.UseRateLimiter();
 var pos = !string.IsNullOrWhiteSpace(central) && app.Configuration.GetValue<bool>("Pos:Habilitado");
 
 app.Use(async (http, siguiente) =>
