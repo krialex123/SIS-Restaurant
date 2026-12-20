@@ -4,6 +4,8 @@
 
 ---
 
+> Actualización posterior al PR #39. La validación ya entrega `salonId` y la apertura de sesión distingue 400, 404, 410 y 403. Los hallazgos 1 y 2 de la sección 3 reflejan el estado anterior. Consultar el [contrato vigente y los límites de solicitudes](../../../docs/arquitectura/integracion-carta-pedidos.md).
+
 ## 1. Auditoría real de `src/api` en `main` (`74b7b6c`)
 
 | Endpoint en `src/api` | Archivo | Contrato verificado | Adaptador en `src/web` |
