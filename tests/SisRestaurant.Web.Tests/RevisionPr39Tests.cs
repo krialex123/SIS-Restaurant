@@ -28,6 +28,37 @@ public class RevisionPr39Tests
     // ==================== 1. INVALIDACIÓN Y RECUPERACIÓN DE SESIONES ====================
 
     [Fact]
+    public async Task ReabrirCarta_EnviaIdentificadorAnteriorSinGuardarBearerEnLocal()
+    {
+        var local = new AlmacenLocalMemoria();
+        var id = Guid.NewGuid();
+        var mesa = Guid.NewGuid();
+        var secreto = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var vence = DateTimeOffset.UtcNow.AddHours(1);
+        var inicial = new MesaState(new SesionAlmacenMemoria(), TimeProvider.System, local);
+        await inicial.EstablecerAsync(new ContextoMesa(QrCentro, SucursalCentro, "Centro",
+            MesaCentro01, "Principal", 1, vence, mesa, Guid.Empty, id, secreto));
+        var nueva = new MesaState(new SesionAlmacenMemoria(), TimeProvider.System, local);
+        await nueva.InicializarAsync();
+        Assert.Null(nueva.Contexto);
+        var api = new ManejadorFalsoAsync(async (req, ct) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/validar", StringComparison.Ordinal))
+                return JsonResp(HttpStatusCode.OK, new { token = QrCentro, sucursalId = SucursalCentro,
+                    sede = "Centro", mesaId = MesaCentro01, salon = "Principal", numero = 1, venceUtc = vence });
+            var cuerpo = await req.Content!.ReadAsStringAsync(ct);
+            Assert.DoesNotContain(secreto, cuerpo);
+            using var json = JsonDocument.Parse(cuerpo);
+            Assert.Equal(id, json.RootElement.GetProperty("comensalAnterior").GetGuid());
+            return JsonResp(HttpStatusCode.OK, new { sesionMesaId = mesa, sesionComensalId = id,
+                token = secreto, venceUtc = vence });
+        });
+        var servicio = new MesaServiceApi(Soporte.Cliente(api));
+        var resultado = await servicio.ValidarAsync(QrCentro, nueva.IdentidadPara(QrCentro));
+        Assert.Equal(id, resultado.Contexto!.SesionComensalId);
+    }
+
+    [Fact]
     public async Task SesionInvalidadaAntesDeVenceUtc_LimpiaMemoriaYStorage_YNoReutilizaTokenRechazado()
     {
         var reloj = new RelojFalso(DateTimeOffset.UtcNow);

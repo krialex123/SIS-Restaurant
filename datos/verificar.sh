@@ -37,9 +37,15 @@ INSERT INTO MesaQr(EmpresaId,SucursalId,Id,MesaId,TokenHash)
  FROM Mesa;
 SQL
 dotnet build src/api/SisRestaurant.Api.csproj
-Pos__Habilitado=true Pedidos__Habilitados=true dotnet run --no-launch-profile --no-build --project src/api/SisRestaurant.Api.csproj -- --urls http://127.0.0.1:5196 &
+tls=$(mktemp -d)
+trap 'rm -rf "$tls"; docker rm -f "$id" >/dev/null || true' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+  -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
+export SIS_CERT_PRUEBA="$tls/cert.pem"
+Kestrel__Certificates__Default__Path="$tls/cert.pem" Kestrel__Certificates__Default__KeyPath="$tls/key.pem" \
+Pos__Habilitado=true Pedidos__Habilitados=true dotnet run --no-launch-profile --no-build --project src/api/SisRestaurant.Api.csproj -- --urls "http://127.0.0.1:5196;https://127.0.0.1:5197" &
 api=$!
-trap 'kill "$api" 2>/dev/null || true; docker rm -f "$id" >/dev/null || true' EXIT
+trap 'rm -rf "$tls"; kill "$api" 2>/dev/null || true; docker rm -f "$id" >/dev/null || true' EXIT
 curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5196/health/live
 python3 datos/mesa.py inicial
 consulta <<'SQL'
