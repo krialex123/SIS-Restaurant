@@ -54,7 +54,8 @@
                                 <TextBlock Text="{Binding PrecioTexto}" Foreground="#0F766E" FontSize="16" FontWeight="Bold" Margin="0,8,0,4"/>
                                 <TextBlock Text="{Binding DetalleSync}" Foreground="#475569" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                 <Button Content="Agregar (Demo)" IsEnabled="{Binding PermiteAgregar}"
-                                        Click="AgregarDemo_Click" Padding="10,6" Cursor="Hand"/>
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Click="AgregarDemo_Click" Padding="10,6"/>
                             </StackPanel>
                         </Border>
                     </DataTemplate>

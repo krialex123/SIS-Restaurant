@@ -1,7 +1,7 @@
 <Window x:Class="CafeDeMamaOliPOS.CajaAperturaWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Caja | Café de Mamá Oli" Width="760" Height="720" MinWidth="620" MinHeight="540" WindowStartupLocation="CenterOwner" Background="#FFF7F7" FontFamily="Segoe UI">
+        Title="Caja | SIS-Restaurant" Width="760" Height="720" MinWidth="620" MinHeight="540" WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI">
     <Window.Resources><ResourceDictionary Source="EstilosVentanas.xaml"/></Window.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24">
@@ -10,9 +10,9 @@
             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                 <TextBlock Text="Fondo inicial (S/)" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <TextBox x:Name="MontoText" Text="0.00" Width="120" Padding="6" IsEnabled="False"/>
-                <Button x:Name="AbrirButton" Content="Abrir turno" Click="Abrir_Click" IsEnabled="False" Background="#0F766E" Foreground="White" Padding="12,6" Margin="8,0,0,0"/>
+                <Button x:Name="AbrirButton" Content="Abrir turno" Click="Abrir_Click" IsEnabled="False" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Margin="8,0,0,0"/>
             </StackPanel>
-            <Border Background="White" BorderBrush="#FFCCCC" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+            <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="ResumenText" Text="Sin datos de arqueo" TextWrapping="Wrap"/>
                     <TextBlock x:Name="EsperadoText" FontSize="20" FontWeight="Bold" Foreground="#0F766E" Margin="0,8,0,0"/>

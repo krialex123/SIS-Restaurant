@@ -48,13 +48,13 @@
                     <TextBlock x:Name="TxtTotal" Text="Total: S/ 0.00" FontSize="18" FontWeight="Bold" Foreground="#0F766E" Margin="0,4,0,12"/>
                     <TextBlock x:Name="TxtAlerta" Text="" Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     <Button Content="Simular Conciliación" Click="SimularConciliacion_Click"
-                            Background="#0F766E" Foreground="White" FontWeight="SemiBold" Padding="12,8" BorderThickness="0" Cursor="Hand"/>
+                            Style="{StaticResource PrimaryButtonStyle}" Padding="12,8"/>
                 </StackPanel>
             </Border>
         </Grid>
 
         <Border Grid.Row="2" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,12,0,0">
-            <TextBlock x:Name="TxtEstado" Text="Solo vista previa · No altera SQLite ni correlativos." Foreground="#334155"/>
+            <TextBlock x:Name="TxtEstado" Text="Solo vista previa (Simulación) · No altera ventas, caja ni correlativos." Foreground="#334155"/>
         </Border>
     </Grid>
 </Window>

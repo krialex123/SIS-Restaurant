@@ -40,7 +40,7 @@ public partial class CajaBocetoWindow : Window
     private void SimularConciliacion_Click(object sender, RoutedEventArgs e)
     {
         if (GridCuentas.SelectedItem is CuentaPendienteDemo c)
-            TxtEstado.Text = $"Demo: {c.Referencia} marcada para revisión previa (sin tocar SQLite).";
+            TxtEstado.Text = $"Demo: {c.Referencia} marcada para revisión previa (simulación, sin alterar caja).";
     }
 
     private void BtnCerrar_Click(object sender, RoutedEventArgs e) => Close();

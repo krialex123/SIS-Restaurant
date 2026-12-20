@@ -1,9 +1,9 @@
 <Window x:Class="CafeDeMamaOliPOS.UsuariosWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Usuarios | Café de Mamá Oli" Width="780" Height="720"
+        Title="Usuarios | SIS-Restaurant" Width="780" Height="720"
         MinWidth="620" MinHeight="580" WindowStartupLocation="CenterOwner"
-        Background="#FFF7F7" FontFamily="Segoe UI">
+        Background="#F8FAFC" FontFamily="Segoe UI">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

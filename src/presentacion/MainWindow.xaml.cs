@@ -168,11 +168,11 @@ public partial class MainWindow : Window
         _isCapsLockOn = !_isCapsLockOn;
 
         BtnCapsLock.Background = _isCapsLockOn
-            ? CrearColor("#FEE2E2")
+            ? CrearColor("#F0FDFA")
             : Brushes.White;
 
         BtnCapsLock.Foreground = _isCapsLockOn
-            ? CrearColor("#DC2626")
+            ? CrearColor("#0F766E")
             : CrearColor("#1F2937");
     }
 
@@ -459,13 +459,13 @@ public partial class MainWindow : Window
 
         if (_activeSession.IsTakeaway)
         {
-            BadgeOrderType.Background = CrearColor("#B91C1C");
+            BadgeOrderType.Background = CrearColor("#B45309");
             TxtOrderTypeTag.Text = "🛵 PARA LLEVAR";
         }
         else
         {
-            BadgeOrderType.Background = CrearColor("#DC2626");
-            TxtOrderTypeTag.Text = "☕ EN LOCAL";
+            BadgeOrderType.Background = CrearColor("#1E293B");
+            TxtOrderTypeTag.Text = "🍽️ EN LOCAL";
         }
 
         TxtCheckoutCustomerName.Text =
@@ -529,20 +529,20 @@ public partial class MainWindow : Window
                 btn.Tag?.ToString() == _currentCategory;
 
             btn.Background = isSelected
-                ? CrearColor("#FEF2F2")
+                ? CrearColor("#F0FDFA")
                 : Brushes.White;
 
             btn.BorderBrush = isSelected
-                ? CrearColor("#DC2626")
-                : CrearColor("#FCA5A5");
+                ? CrearColor("#0F766E")
+                : CrearColor("#CBD5E1");
 
             btn.BorderThickness = isSelected
                 ? new Thickness(2.5)
                 : new Thickness(1.5);
 
             btn.Foreground = isSelected
-                ? CrearColor("#DC2626")
-                : CrearColor("#374151");
+                ? CrearColor("#0F766E")
+                : CrearColor("#334155");
         }
     }
 
@@ -1810,7 +1810,7 @@ public partial class MainWindow : Window
         var recuperado = r.Valor;
         var v = recuperado.Venta;
         var sb = new StringBuilder();
-        sb.AppendLine("CAFETERÍA DE MAMÁ OLI");
+        sb.AppendLine("SIS-RESTAURANT");
         sb.AppendLine("COMPROBANTE INTERNO - SIN VALIDEZ TRIBUTARIA");
         sb.AppendLine(v.SerieNumeroComprobante);
         sb.AppendLine($"Venta #{v.VentaId} | {recuperado.FechaEmisionUtc.AddHours(-5):dd/MM/yyyy HH:mm:ss} (Perú)");
@@ -2224,8 +2224,8 @@ public partial class MainWindow : Window
 
         var barraFiltros = new Border
         {
-            Background = CrearColor("#FEF2F2"),
-            BorderBrush = CrearColor("#FECACA"),
+            Background = CrearColor("#F0FDFA"),
+            BorderBrush = CrearColor("#CBD5E1"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(10),
@@ -2243,7 +2243,7 @@ public partial class MainWindow : Window
             Text = "📅 FILTRAR REPORTE POR FECHAS",
             FontSize = 12,
             FontWeight = FontWeights.Bold,
-            Foreground = CrearColor("#B91C1C"),
+            Foreground = CrearColor("#0F766E"),
             Margin = new Thickness(0, 0, 0, 6)
         };
 

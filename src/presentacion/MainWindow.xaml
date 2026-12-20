@@ -10,7 +10,7 @@
 
     <Window.Resources>
         <SolidColorBrush x:Key="PrimaryRed" Color="#0F766E"/>
-        <SolidColorBrush x:Key="DarkRed" Color="#0F766E"/>
+        <SolidColorBrush x:Key="DarkRed" Color="#115E59"/>
         <SolidColorBrush x:Key="LightRedBg" Color="#F8FAFC"/>
         <SolidColorBrush x:Key="BorderGray" Color="#CBD5E1"/>
         <SolidColorBrush x:Key="TextDark" Color="#0F172A"/>
@@ -25,12 +25,17 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="BtnBdr" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{StaticResource DarkRed}"/>
+                                <Setter TargetName="BtnBdr" Property="Background" Value="{StaticResource DarkRed}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="BtnBdr" Property="Background" Value="#CBD5E1"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -54,7 +59,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{StaticResource LightRedBg}"/>
+                                <Setter Property="Background" Value="#F0FDFA"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource DarkRed}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Background" Value="#F1F5F9"/>
+                                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -295,12 +307,12 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="🍽️ SIS-Restaurant" Foreground="White" FontSize="21" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Border Background="#0F172A" CornerRadius="10" Padding="8,3" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="POS Salón • QR listo" Foreground="#F0FDFA" FontSize="11" FontWeight="SemiBold"/>
+                        <TextBlock Text="POS Salón • Simulación" Foreground="#F0FDFA" FontSize="11" FontWeight="SemiBold"/>
                     </Border>
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="CAJA" Click="BtnAbrirCajaSqlite_Click" Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Consultar o abrir turno SQLite"/>
+                    <Button Content="CAJA" Click="BtnAbrirCajaSqlite_Click" Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Consultar o abrir turno de caja"/>
                     <Button Content="📊 GERENCIA" Click="BtnOpenGerenciaModal_Click"
                             Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Abrir Panel de Gerencia, Caja, Reportes y Series"/>
 
@@ -427,7 +439,7 @@
 
                                                 <Button Content="✕" Tag="{Binding}" Click="BtnDeleteCatalogProduct_Click"
                                                         Width="22" Height="22" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                        Background="#F0FDFA" Foreground="#0F766E" FontWeight="Bold" FontSize="10"
+                                                        Background="#FEF2F2" Foreground="#DC2626" FontWeight="Bold" FontSize="10"
                                                         BorderThickness="0" Cursor="Hand" Panel.ZIndex="10"
                                                         ToolTip="Desactivar producto sin eliminar su historial">
                                                     <Button.Template>
@@ -586,7 +598,7 @@
                                             </Grid.ColumnDefinitions>
 
                                             <Button Grid.Column="0" Content="🗑" Click="RemoveItem_Click" Tag="{Binding}" Background="Transparent"
-                                                    BorderThickness="0" Foreground="#0F766E" FontSize="13" Cursor="Hand" ToolTip="Quitar producto"/>
+                                                    BorderThickness="0" Foreground="#DC2626" FontSize="13" Cursor="Hand" ToolTip="Quitar producto"/>
 
                                             <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" FontSize="13"
                                                        FontWeight="SemiBold" Foreground="{StaticResource TextDark}" TextTrimming="CharacterEllipsis"/>
@@ -654,7 +666,7 @@
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="4" Content="Guardar pedido" Click="BtnGuardarPedidoSqlite_Click" Style="{StaticResource OutlineRedButtonStyle}" ToolTip="Guardar el pedido actual en SQLite"/>
+                    <Button Grid.Column="4" Content="Guardar pedido" Click="BtnGuardarPedidoSqlite_Click" Style="{StaticResource OutlineRedButtonStyle}" ToolTip="Guardar el pedido actual"/>
                     <Button Grid.Column="0" Content="Cancelar Orden" Click="BtnCancelOrder_Click" Style="{StaticResource OutlineRedButtonStyle}"/>
                     <Button Grid.Column="2" Content="🛵 Orden para Llevar" Click="BtnOpenTakeawayModal_Click" Style="{StaticResource OutlineRedButtonStyle}"/>
                 </Grid>
@@ -690,9 +702,9 @@
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="DATOS DEL CLIENTE (VENTA ACTUAL)" FontWeight="Bold" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"/>
 
-                            <Border x:Name="BorderValidationError" Background="#F0FDFA" BorderBrush="#0D9488" BorderThickness="1"
+                            <Border x:Name="BorderValidationError" Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1"
                                     CornerRadius="6" Padding="10,7" Margin="0,0,0,10" Visibility="Collapsed">
-                                <TextBlock x:Name="TxtValidationError" Text="Error de validación" Foreground="#0F766E"
+                                <TextBlock x:Name="TxtValidationError" Text="Error de validación" Foreground="#B91C1C"
                                            FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             </Border>
 
@@ -1238,7 +1250,7 @@
                             <StackPanel HorizontalAlignment="Center" MaxWidth="140">
                                 <TextBlock Text="💾" FontSize="30" HorizontalAlignment="Center"/>
                                 <TextBlock Text="Respaldo y recuperación" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}" HorizontalAlignment="Center" Margin="0,6,0,2"/>
-                                <TextBlock Text="Copias SQLite verificadas" TextWrapping="Wrap" TextAlignment="Center" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
+                                <TextBlock Text="Copias de respaldo verificadas" TextWrapping="Wrap" TextAlignment="Center" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </UniformGrid>
@@ -1558,7 +1570,7 @@
                     <Grid Grid.Row="0" Margin="0,0,0,14">
                         <StackPanel>
                             <TextBlock Text="🧾 Ventas Internas" FontSize="19" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
-                            <TextBlock Text="Ventas confirmadas en SQLite • Hora Perú • Sin valor fiscal" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                            <TextBlock Text="Ventas confirmadas en caja • Hora Perú • Sin valor fiscal" FontSize="12" Foreground="{StaticResource TextMuted}"/>
                         </StackPanel>
                         <Button Content="Descargar Excel" Click="BtnExportInternas_Click" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,35,0" Padding="10,5" Style="{StaticResource RedButtonStyle}"/>
                         <Button Content="✕" Click="BtnCloseWinRepInternas_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -1701,9 +1713,9 @@
                     <TextBlock Text="Ingreso al Sistema Punto de Venta" FontSize="11.5" Foreground="{StaticResource TextMuted}"
                                HorizontalAlignment="Center" Margin="0,1,0,14"/>
 
-                    <Border x:Name="BorderLoginError" Background="#F0FDFA" BorderBrush="#0D9488" BorderThickness="1"
+                    <Border x:Name="BorderLoginError" Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1"
                             CornerRadius="6" Padding="8,5" Margin="0,0,0,10" Visibility="Collapsed">
-                        <TextBlock x:Name="TxtLoginError" Text="Usuario o contraseña incorrectos" Foreground="#0F766E"
+                        <TextBlock x:Name="TxtLoginError" Text="Usuario o contraseña incorrectos" Foreground="#B91C1C"
                                    FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     </Border>
 
@@ -1788,7 +1800,7 @@
 
                     <Button Content="Ingresar al Sistema" Click="BtnLoginSubmit_Click" Style="{StaticResource RedButtonStyle}" Height="38" FontSize="14"/>
 
-                    <TextBlock Text="Ingrese un usuario registrado en SQLite." FontSize="10.5"
+                    <TextBlock Text="Ingrese su usuario y contraseña para continuar." FontSize="10.5"
                                Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>
