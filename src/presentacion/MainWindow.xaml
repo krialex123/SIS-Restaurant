@@ -323,7 +323,7 @@
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
-                    <Button Content="Salones (Demo)" Click="BtnAbrirPrototipoMesas_Click" Background="#FEE2E2" Foreground="#991B1B" FontWeight="SemiBold" Padding="10,4" Margin="6,0,0,0" BorderThickness="0" Cursor="Hand"/>
+                    <Button Content="Salones" Click="BtnAbrirPrototipoMesas_Click" Background="#8B1E1E" Foreground="White" BorderBrush="#D1A7A7" BorderThickness="1" FontWeight="SemiBold" MinHeight="36" Padding="14,6" Margin="10,0,10,0" Cursor="Hand"/>
 
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="TxtLoggedUserName" Text="Cajero" Foreground="White" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
