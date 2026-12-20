@@ -16,6 +16,7 @@ public static partial class PosEndpoints
 
     private static void MapBandeja(RouteGroupBuilder grupo)
     {
+        MapEventos(grupo);
         grupo.MapGet("/pedidos", (HttpContext http, CentralDbContext db, Guid? mesaId,
             string? numero, bool? pendientes, int? pagina, int? limite) =>
             Ejecutar(http, db, async (contexto, a, ct) =>
