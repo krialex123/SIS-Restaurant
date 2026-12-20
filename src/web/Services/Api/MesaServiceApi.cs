@@ -131,7 +131,7 @@ public sealed class MesaServiceApi(
                 Numero: mesa.Numero,
                 VenceUtc: vence,
                 SesionMesaId: sesion.SesionMesaId,
-                SalonId: default,
+                SalonId: mesa.SalonId,
                 SesionComensalId: sesion.SesionComensalId,
                 TokenComensal: sesion.Token);
 
@@ -193,6 +193,8 @@ public sealed class MesaServiceApi(
         }
 
         // Actualiza metadatos visibles de la mesa por si cambió el nombre de sede/salón, conservando el Bearer y la sesión.
+        // Mantener la clave de carrito y reintentos de la sesión ya iniciada, incluso si
+        // se creó con una API anterior sin SalonId. Una nueva sesión tomará el ID actual.
         return candidata with { Sede = mesa.Sede, Salon = mesa.Salon, Numero = mesa.Numero };
     }
 
@@ -234,7 +236,8 @@ public sealed class MesaServiceApi(
         Guid MesaId,
         string Salon,
         int Numero,
-        DateTimeOffset VenceUtc);
+        DateTimeOffset VenceUtc,
+        Guid SalonId = default);
 
     private sealed record SesionComensalApi(
         Guid SesionMesaId,
