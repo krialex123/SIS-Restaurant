@@ -1,11 +1,11 @@
-﻿# Bocetos de Catálogo y Caja — Fase 1 (Observación 3 · PR #33)
+# Bocetos de Catálogo y Caja — Fase 1 (Observación 3 · PR #33)
 
 - **Rama:** `feature/fase-01-pos-ui`
 - **Archivos verificados:** `src/presentacion/bocetos/CatalogoBocetoWindow.xaml(.cs)` y `CajaBocetoWindow.xaml(.cs)`
 
 ## 1. Cómo visualizar o ejecutar ambos bocetos
 1. Compilar en `Release` (sin migraciones ni cambios de esquema): `dotnet build -c Release`.
-2. Ejecutar con base aislada: `$env:RUTA_DB = "C:\Users\Cesar\AppData\Local\Temp\sis_restaurant_diagnostico.db"` y luego `dotnet run --project src\presentacion\PosCafeteria.Presentacion.csproj -c Release --no-build`.
+2. Ejecutar con base aislada: `$env:RUTA_DB = "$env:TEMP\sis_revalidacion_pr33\aislada.sqlite"` y luego `dotnet run --project src\presentacion\PosCafeteria.Presentacion.csproj -c Release --no-build`.
 3. Abrir `CatalogoBocetoWindow` y `CajaBocetoWindow` desde el flujo de prototipo/UI (o instanciarlos en entorno de prueba local).
 
 ## 2. Simulado vs. operaciones reales
@@ -21,5 +21,5 @@
 - Búsqueda por mesa o número de pedido, filtros por estado, aceptación/rechazo con motivo obligatorio y destaque de pendientes de cobro.
 
 ## 5. Evidencias visuales
-- `docs/evidencias/fase-01/despues/catalogo_boceto_nuevo.png`
-- `docs/evidencias/fase-01/despues/caja_boceto_nuevo.png` (complementa `caja.png`)
+- `docs/evidencias/fase-01/despues/catalogo_boceto_window.png`
+- `docs/evidencias/fase-01/despues/caja_boceto_window.png` (complementa `caja.png`)

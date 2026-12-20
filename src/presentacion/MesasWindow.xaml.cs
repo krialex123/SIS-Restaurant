@@ -9,6 +9,21 @@ namespace CafeDeMamaOliPOS;
 
 public partial class MesasWindow : Window
 {
+    public sealed record PedidoComensalDemo(
+        string Codigo,
+        string Comensal,
+        string Descripcion,
+        decimal Total,
+        decimal Pagado,
+        bool PagadoCompleto)
+    {
+        public decimal Saldo => Math.Max(0m, Total - Pagado);
+        public bool SeleccionableParaCobro => !PagadoCompleto && Saldo > 0m;
+        public string ResumenCobro => PagadoCompleto
+            ? $"{Codigo} pagado (excluido · S/ {Saldo:0.00})"
+            : $"{Codigo} saldo S/ {Saldo:0.00}";
+    }
+
     public sealed record MesaPrototipo(
         int Numero,
         string SalonNombre,
@@ -17,13 +32,25 @@ public partial class MesasWindow : Window
         bool QrActivo,
         decimal Consumo,
         string? CodigoPersonalizado = null,
-        string? IndicadorOperativo = null)
+        string? IndicadorOperativo = null,
+        string EstadoQr = "Inactivo",
+        string EstadoPreparacion = "Sin pedido",
+        string EstadoPago = "Sin consumo",
+        IReadOnlyList<PedidoComensalDemo>? Pedidos = null)
     {
         public string EtiquetaMesa => string.IsNullOrWhiteSpace(CodigoPersonalizado)
             ? $"Mesa {Numero:00}"
             : CodigoPersonalizado;
 
         public string CapacidadTexto => $"Capacidad: {Capacidad} personas";
+
+        public string EtiquetaOcupacion => $"Ocupación: {Estado}";
+
+        public string EtiquetaQr => $"QR: {(QrActivo ? EstadoQr : "Inactivo")}";
+
+        public string EtiquetaPreparacion => $"Prep: {EstadoPreparacion}";
+
+        public string EtiquetaPago => $"Pago: {EstadoPago}";
 
         public string DetalleQr
         {
@@ -37,6 +64,21 @@ public partial class MesasWindow : Window
         }
 
         public string ConsumoTexto => Consumo > 0 ? $"S/ {Consumo:0.00}" : "Sin consumo";
+
+        public IReadOnlyList<PedidoComensalDemo> PedidosEfectivos => Pedidos ?? Array.Empty<PedidoComensalDemo>();
+
+        public string ResumenSeleccionSimulacion
+        {
+            get
+            {
+                if (PedidosEfectivos.Count == 0)
+                    return $"Seleccionada: {EtiquetaMesa} ({SalonNombre}) · {EtiquetaOcupacion} · {EtiquetaQr} · {EtiquetaPreparacion} · {EtiquetaPago} · {ConsumoTexto} (Simulación)";
+
+                var saldoSeleccionable = PedidosEfectivos.Where(p => p.SeleccionableParaCobro).Sum(p => p.Saldo);
+                var excluidos = PedidosEfectivos.Count(p => !p.SeleccionableParaCobro);
+                return $"Seleccionada: {EtiquetaMesa} ({SalonNombre}) · {EtiquetaPreparacion} · {EtiquetaPago} · Saldo cobrable: S/ {saldoSeleccionable:0.00} · Excluidos (pagados): {excluidos} (Simulación)";
+            }
+        }
 
         public Brush BordeEstado => Estado switch
         {
@@ -75,30 +117,41 @@ public partial class MesasWindow : Window
             (SolidColorBrush)new BrushConverter().ConvertFrom(hex)!;
     }
 
+    public static IReadOnlyList<PedidoComensalDemo> CrearEjemploCuatroComensales() =>
+    [
+        new("P-101", "Comensal 1 (Ana)", "Entrada + Bebida", 32.00m, 32.00m, true),
+        new("P-104", "Comensal 1 (Ana)", "Fondo principal", 48.00m, 0.00m, false),
+        new("P-102", "Comensal 2 (Luis)", "Plato + Refresco", 40.00m, 0.00m, false),
+        new("P-103", "Comensal 3 (Carla)", "Menú ejecutivo", 28.00m, 14.00m, false),
+        new("P-105", "Comensal 4 (Diego)", "Plato a la carta", 54.00m, 0.00m, false)
+    ];
+
     private readonly List<MesaPrototipo> _mesas;
     private readonly List<string> _salones;
     private string _salonSeleccionado = "Todos";
+    private string _estadoSeleccionado = "Todos";
 
     public MesasWindow()
     {
         InitializeComponent();
 
         const string salonExtenso = "Salón Panorámico de Eventos y Grupos";
+        var pedidosCuatroComensales = CrearEjemploCuatroComensales();
 
         _mesas =
         [
-            new(1, "Salón Principal", 4, "Disponible", false, 0m, "M-01", null),
-            new(2, "Salón Principal", 4, "Ocupada", true, 84.50m, "M-02", "En preparación"),
-            new(3, "Salón Principal", 2, "Ocupada", true, 26.00m, "M-03", "Pend. aceptación"),
-            new(4, "Salón Principal", 6, "Ocupada", true, 142.00m, "M-04", "Pend. cobro"),
-            new(5, "Terraza", 4, "Disponible", false, 0m, "T-05", null),
-            new(6, "Terraza", 2, "Ocupada", true, 52.00m, "T-06", "Listo"),
-            new(7, "Terraza", 4, "Reservada", false, 0m, "T-10", null),
-            new(8, "Segundo Piso", 6, "Fuera de servicio", false, 0m, "P2-08", null),
-            new(9, salonExtenso, 8, "Ocupada", true, 315.00m, "VIP-1", "Pend. cobro"),
-            new(10, salonExtenso, 6, "Reservada", true, 0m, "VIP-2", "Pend. aceptación"),
-            new(11, salonExtenso, 10, "Disponible", false, 0m, "VIP-10", null),
-            new(12, "Segundo Piso", 4, "Ocupada", true, 96.50m, "P2-12", "En preparación")
+            new(1, "Salón Principal", 4, "Disponible", false, 0m, "M-01", null, "Inactivo", "Sin pedido", "Sin consumo"),
+            new(2, "Salón Principal", 4, "Ocupada", true, 84.50m, "M-02", "En preparación", "Activo", "En preparación", "Pend. cobro"),
+            new(3, "Salón Principal", 2, "Ocupada", true, 26.00m, "M-03", "Pend. aceptación", "Por confirmar", "Pend. aceptación", "Pend. cobro"),
+            new(4, "Salón Principal", 6, "Ocupada", true, 202.00m, "M-04", "En preparación", "Activo", "En preparación", "Pago parcial", pedidosCuatroComensales),
+            new(5, "Terraza", 4, "Disponible", false, 0m, "T-05", null, "Inactivo", "Sin pedido", "Pagado"),
+            new(6, "Terraza", 2, "Ocupada", true, 52.00m, "T-06", "Listo", "Activo", "Listo", "Pend. cobro"),
+            new(7, "Terraza", 4, "Reservada", false, 0m, "T-10", null, "Inactivo", "Sin pedido", "Sin consumo"),
+            new(8, "Segundo Piso", 6, "Fuera de servicio", false, 0m, "P2-08", null, "Inactivo", "Sin pedido", "Sin consumo"),
+            new(9, salonExtenso, 8, "Ocupada", true, 315.00m, "VIP-1", "Pend. cobro", "Activo", "Listo", "Pend. cobro"),
+            new(10, salonExtenso, 6, "Reservada", true, 0m, "VIP-2", "Pend. aceptación", "Por confirmar", "Pend. aceptación", "Sin consumo"),
+            new(11, salonExtenso, 10, "Disponible", false, 0m, "VIP-10", null, "Inactivo", "Sin pedido", "Sin consumo"),
+            new(12, "Segundo Piso", 4, "Ocupada", true, 96.50m, "P2-12", "En preparación", "Activo", "En preparación", "Pend. cobro")
         ];
 
         _salones = ["Todos", .. _mesas.Select(m => m.SalonNombre).Distinct()];
@@ -124,18 +177,39 @@ public partial class MesasWindow : Window
             btn.Click += BtnFiltroSalon_Click;
             PanelFiltrosSalon.Children.Add(btn);
         }
+
+        if (FindName("CmbFiltroEstado") is ComboBox cmbEstado && cmbEstado.Items.Count == 0)
+        {
+            foreach (var estado in new[] { "Todos", "Disponible", "Ocupada", "Reservada", "Fuera de servicio", "QR activo", "En preparación", "Pend. cobro", "Pago parcial", "Pagado" })
+                cmbEstado.Items.Add(estado);
+            cmbEstado.SelectedItem = _estadoSeleccionado;
+            cmbEstado.SelectionChanged += CmbFiltroEstado_SelectionChanged;
+        }
+    }
+
+    private void CmbFiltroEstado_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ComboBox { SelectedItem: string estado })
+        {
+            _estadoSeleccionado = estado;
+            AplicarFiltro(_salonSeleccionado);
+        }
     }
 
     private void AplicarFiltro(string salon)
     {
         _salonSeleccionado = salon;
 
-        var filtradas = salon == "Todos"
-            ? _mesas
-            : _mesas.Where(m => m.SalonNombre == salon).ToList();
+        var filtradas = _mesas.Where(m =>
+            (salon == "Todos" || m.SalonNombre == salon) &&
+            (_estadoSeleccionado == "Todos" ||
+             m.Estado.Equals(_estadoSeleccionado, StringComparison.OrdinalIgnoreCase) ||
+             (_estadoSeleccionado == "QR activo" && m.QrActivo) ||
+             m.EstadoPreparacion.Equals(_estadoSeleccionado, StringComparison.OrdinalIgnoreCase) ||
+             m.EstadoPago.Equals(_estadoSeleccionado, StringComparison.OrdinalIgnoreCase))).ToList();
 
         ListaMesas.ItemsSource = filtradas;
-        TxtResumen.Text = $"Mostrando {filtradas.Count} de {_mesas.Count} mesas · Salón: {salon}";
+        TxtResumen.Text = $"Mostrando {filtradas.Count} de {_mesas.Count} mesas · Salón: {salon} · Estado: {_estadoSeleccionado} (Simulación)";
         RenderizarFiltros();
     }
 
@@ -148,10 +222,7 @@ public partial class MesasWindow : Window
     private void BtnSeleccionarMesa_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: MesaPrototipo mesa })
-        {
-            TxtSeleccion.Text =
-                $"Seleccionada: {mesa.EtiquetaMesa} ({mesa.SalonNombre}) · Estado: {mesa.Estado} · {mesa.ConsumoTexto}";
-        }
+            TxtSeleccion.Text = mesa.ResumenSeleccionSimulacion;
     }
 
     private void BtnCerrar_Click(object sender, RoutedEventArgs e)

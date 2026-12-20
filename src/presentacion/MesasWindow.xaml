@@ -81,9 +81,20 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="PanelFiltrosSalon" Orientation="Horizontal"/>
-            </ScrollViewer>
+            <DockPanel Grid.Row="0" LastChildFill="True">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+        <TextBlock Text="Estado:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold"/>
+        <ComboBox x:Name="CmbFiltroEstado"
+                  Width="170"
+                  Height="32"
+                  VerticalContentAlignment="Center"
+                  ToolTip="Filtrar mesas por ocupación, QR, preparación o pago (simulación)"/>
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="PanelFiltrosSalon" Orientation="Horizontal"/>
+    </ScrollViewer>
+</DockPanel>
             <TextBlock Grid.Row="1" x:Name="TxtResumen"
                        Margin="0,8,0,0"
                        FontWeight="SemiBold"
