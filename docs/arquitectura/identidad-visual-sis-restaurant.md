@@ -4,7 +4,7 @@
 - **Rama / PR:** `feature/fase-01-pos-ui` / PR #33.
 - **Alcance:** Identidad comercial multi-sucursal (chifa, pollería, cevichería, restobar), sin modificar API, MySQL ni flujo SQLite (`RUTA_DB`).
 
-## 1. Diagnóstico de herencia (cafetería → restaurante)
+## 1. Diagnóstico de herencia (cafetería -> restaurante)
 - Se conserva paleta rojiza heredada (`#991B1B` / `#FEE2E2`) y convenciones de cafetería que reducen la neutralidad comercial.
 - El rojo como color dominante compite con alertas críticas (errores, anulaciones, bloqueos).
 
@@ -24,19 +24,19 @@
 - **Semánticos:** Éxito `#15803D`, Advertencia/Pendiente `#B45309`, Error/Bloqueo `#B91C1C`
 
 ## 3. Sistema de componentes y jerarquía
-- **Tipografía:** `Segoe UI` (escala: título `18–20px` SemiBold, subtítulo `14px` SemiBold, cuerpo `13px` Regular, tabular en montos).
+- **Tipografía:** `Segoe UI` (escala: título `18-20px` SemiBold, subtítulo `14px` SemiBold, cuerpo `13px` Regular, tabular en montos).
 - **Bordes y radios:** `CornerRadius="8"` en tarjetas y botones; `CornerRadius="6"` en inputs/chips.
 - **Iconografía:** trazo uniforme, sin emojis mezclados en controles críticos ni referencias a cafetería.
 - **Espaciado:** grilla base de `8px` (`8`, `16`, `24`); máximo 1 CTA primario por bloque.
 
 ## 4. Ergonomía táctil y resoluciones
-- **Pantallas táctiles:** alto mínimo de `44–48px` en botones operativos, separación `>= 8px` entre acciones destructivas y de confirmación.
+- **Pantallas táctiles:** alto mínimo de `44-48px` en botones operativos, separación `>= 8px` entre acciones destructivas y de confirmación.
 - **Resoluciones:**
-  - `1366×768`: priorizar 1 panel principal + cajón/modal contextual; evitar tablas con >6 columnas visibles.
-  - `1920×1080+`: habilitar vistas maestras/detalle y bandeja lateral de pedidos sin encoger tipografías.
+  - `1366x768`: priorizar 1 panel principal + cajón/modal contextual; evitar tablas con >6 columnas visibles.
+  - `1920x1080+`: habilitar vistas maestras/detalle y bandeja lateral de pedidos sin encoger tipografías.
 
 ## 5. Limpieza de referencias de cafetería
 - Sustituir textos, subtítulos, logos temporales y comentarios heredados por marca neutra (`SIS-Restaurant` + nombre/tema de sucursal configurable en Fase 2).
 
 ## 6. Evidencia de inicio de sesión
-- Adjuntar en el PR #33 la captura actualizada de la pantalla de login (`docs/evidencias/fase-01/despues/login.png` o adjunto directo en el comentario).
+- Adjuntar en el PR #33 la captura actualizada del login (`docs/evidencias/fase-01/despues/nuevo_login.png` o verificar el archivo exacto listado arriba).
