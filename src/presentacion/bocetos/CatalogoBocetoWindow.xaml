@@ -11,15 +11,15 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#991B1B" CornerRadius="8" Padding="16" Margin="0,0,0,12">
+        <Border Grid.Row="0" Background="#0F766E" CornerRadius="8" Padding="16" Margin="0,0,0,12">
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left">
                     <TextBlock Text="Catálogo y Estado de Carta" Foreground="White" FontSize="20" FontWeight="Bold"/>
                     <TextBlock Text="Boceto Fase 1 · Disponibilidad y bloqueos por sincronización (datos ficticios)"
-                               Foreground="#FEE2E2" FontSize="12"/>
+                               Foreground="#F0FDFA" FontSize="12"/>
                 </StackPanel>
                 <Button DockPanel.Dock="Right" Content="Cerrar" Click="BtnCerrar_Click"
-                        Background="White" Foreground="#991B1B" FontWeight="SemiBold"
+                        Background="White" Foreground="#0F766E" FontWeight="SemiBold"
                         Padding="14,6" BorderThickness="0" Cursor="Hand"/>
             </DockPanel>
         </Border>
@@ -51,7 +51,7 @@
                                     </Border>
                                 </DockPanel>
                                 <TextBlock Text="{Binding Categoria}" Foreground="#64748B" FontSize="12"/>
-                                <TextBlock Text="{Binding PrecioTexto}" Foreground="#991B1B" FontSize="16" FontWeight="Bold" Margin="0,8,0,4"/>
+                                <TextBlock Text="{Binding PrecioTexto}" Foreground="#0F766E" FontSize="16" FontWeight="Bold" Margin="0,8,0,4"/>
                                 <TextBlock Text="{Binding DetalleSync}" Foreground="#475569" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                 <Button Content="Agregar (Demo)" IsEnabled="{Binding PermiteAgregar}"
                                         Click="AgregarDemo_Click" Padding="10,6" Cursor="Hand"/>

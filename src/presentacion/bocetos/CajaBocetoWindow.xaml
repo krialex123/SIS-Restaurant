@@ -10,15 +10,15 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#991B1B" CornerRadius="8" Padding="16" Margin="0,0,0,12">
+        <Border Grid.Row="0" Background="#0F766E" CornerRadius="8" Padding="16" Margin="0,0,0,12">
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left">
                     <TextBlock Text="Caja · Cuentas por Cobrar (Demo)" Foreground="White" FontSize="20" FontWeight="Bold"/>
                     <TextBlock Text="Conciliación previa de origen Local / Mesa / QR antes del comprobante"
-                               Foreground="#FEE2E2" FontSize="12"/>
+                               Foreground="#F0FDFA" FontSize="12"/>
                 </StackPanel>
                 <Button DockPanel.Dock="Right" Content="Cerrar" Click="BtnCerrar_Click"
-                        Background="White" Foreground="#991B1B" FontWeight="SemiBold"
+                        Background="White" Foreground="#0F766E" FontWeight="SemiBold"
                         Padding="14,6" BorderThickness="0" Cursor="Hand"/>
             </DockPanel>
         </Border>
@@ -45,10 +45,10 @@
                     <TextBlock x:Name="TxtRef" Text="Selecciona una cuenta" FontWeight="SemiBold"/>
                     <TextBlock x:Name="TxtSubtotal" Text="Subtotal: S/ 0.00" Margin="0,12,0,4"/>
                     <TextBlock x:Name="TxtIgv" Text="IGV (18%): S/ 0.00" Margin="0,0,0,4"/>
-                    <TextBlock x:Name="TxtTotal" Text="Total: S/ 0.00" FontSize="18" FontWeight="Bold" Foreground="#991B1B" Margin="0,4,0,12"/>
+                    <TextBlock x:Name="TxtTotal" Text="Total: S/ 0.00" FontSize="18" FontWeight="Bold" Foreground="#0F766E" Margin="0,4,0,12"/>
                     <TextBlock x:Name="TxtAlerta" Text="" Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     <Button Content="Simular Conciliación" Click="SimularConciliacion_Click"
-                            Background="#991B1B" Foreground="White" FontWeight="SemiBold" Padding="12,8" BorderThickness="0" Cursor="Hand"/>
+                            Background="#0F766E" Foreground="White" FontWeight="SemiBold" Padding="12,8" BorderThickness="0" Cursor="Hand"/>
                 </StackPanel>
             </Border>
         </Grid>

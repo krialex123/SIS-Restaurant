@@ -11,7 +11,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,12">
-            <TextBlock Text="Usuarios y permisos" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+            <TextBlock Text="Usuarios y permisos" FontSize="24" FontWeight="Bold" Foreground="#0F766E"/>
             <TextBlock Text="Seleccione una cuenta para editarla o presione Nuevo usuario para crear otra." TextWrapping="Wrap"/>
         </StackPanel>
         <DataGrid Grid.Row="1" x:Name="UsuariosGrid" IsReadOnly="True" AutoGenerateColumns="False"
@@ -39,12 +39,12 @@
             <WrapPanel Margin="0,0,0,8">
                 <Button Content="Nuevo usuario" Click="Nuevo_Click" Padding="10,5" Margin="0,0,8,4"/>
                 <Button x:Name="CrearButton" Content="Crear usuario" Click="Crear_Click" Padding="10,5" Margin="0,0,8,4"/>
-                <Button x:Name="ActualizarButton" Content="Actualizar" Click="Actualizar_Click" Background="#B91C1C" Foreground="White" Padding="12,5" Margin="0,0,8,4"/>
+                <Button x:Name="ActualizarButton" Content="Actualizar" Click="Actualizar_Click" Background="#0F766E" Foreground="White" Padding="12,5" Margin="0,0,8,4"/>
                 <Button x:Name="EstadoButton" Content="Activar / Desactivar" Click="Estado_Click" Padding="10,5" Margin="0,0,8,4"/>
                 <Button Content="Refrescar" Click="Refrescar_Click" Padding="10,5" Margin="0,0,8,4"/>
                 <Button Content="Cerrar" Click="Cerrar_Click" Padding="10,5" Margin="0,0,8,4"/>
             </WrapPanel>
-            <TextBlock x:Name="EstadoText" Foreground="#B91C1C" TextWrapping="Wrap"/>
+            <TextBlock x:Name="EstadoText" Foreground="#0F766E" TextWrapping="Wrap"/>
         </StackPanel>
     </Grid>
 </Window>

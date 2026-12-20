@@ -39,9 +39,9 @@
         </Style>
 
         <Style x:Key="FiltroSalonBtnActivo" TargetType="Button" BasedOn="{StaticResource FiltroSalonBtn}">
-            <Setter Property="Background" Value="#8B1E1E"/>
+            <Setter Property="Background" Value="#1E293B"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
-            <Setter Property="BorderBrush" Value="#8B1E1E"/>
+            <Setter Property="BorderBrush" Value="#1E293B"/>
         </Style>
     </Window.Resources>
 
@@ -54,7 +54,7 @@
         </Grid.RowDefinitions>
 
         <!-- Encabezado con botón Cerrar acotado -->
-        <Border Grid.Row="0" Background="#8B1E1E" CornerRadius="8" Padding="18,14" Margin="0,0,0,12">
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="18,14" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -63,14 +63,14 @@
                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                     <TextBlock Text="Salones y Mesas" FontSize="22" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="Vista operativa de salones · Filtrado por salón y estado rápido"
-                               FontSize="12" Foreground="#FEE2E2" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                               FontSize="12" Foreground="#F0FDFA" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <Button Grid.Column="1"
                         Content="Cerrar"
                         Click="BtnCerrar_Click"
                         Width="Auto" MinWidth="104" Height="40" Padding="18,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Background="#FFFFFF" Foreground="#8B1E1E"
+                        Background="#FFFFFF" Foreground="#1E293B"
                         FontWeight="Bold" BorderThickness="0" Cursor="Hand"/>
             </Grid>
         </Border>
@@ -173,7 +173,7 @@
                            Margin="0,0,16,0" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
                 <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
                     <TextBlock Text="■ Disponible" Foreground="#15803D" FontWeight="SemiBold" Margin="0,0,10,2"/>
-                    <TextBlock Text="■ Ocupada" Foreground="#8B1E1E" FontWeight="SemiBold" Margin="0,0,10,2"/>
+                    <TextBlock Text="■ Ocupada" Foreground="#1E293B" FontWeight="SemiBold" Margin="0,0,10,2"/>
                     <TextBlock Text="■ Reservada" Foreground="#1D4ED8" FontWeight="SemiBold" Margin="0,0,10,2"/>
                     <TextBlock Text="■ Fuera de servicio" Foreground="#475569" FontWeight="SemiBold" Margin="0,0,10,2"/>
                     <TextBlock Text="• Pend. aceptación" Foreground="#7C3AED" FontWeight="SemiBold" Margin="0,0,10,2"/>

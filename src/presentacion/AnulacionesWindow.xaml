@@ -7,7 +7,7 @@
     <Grid Margin="24">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,12">
-            <TextBlock Text="Anulación de ventas internas" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+            <TextBlock Text="Anulación de ventas internas" FontSize="24" FontWeight="Bold" Foreground="#0F766E"/>
             <TextBlock Text="Solo ventas del turno original abierto. Se conservan pagos y comprobantes; no se modifican cierres anteriores." TextWrapping="Wrap"/>
         </StackPanel>
         <DataGrid Grid.Row="1" x:Name="VentasGrid" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" SelectionChanged="Seleccion_Click">
@@ -32,11 +32,11 @@
             <CheckBox x:Name="ExternoCheck" Content="Confirmo que el reembolso digital fue verificado externamente" Margin="0,8,0,2" IsEnabled="False"/>
             <TextBox x:Name="ReferenciaText" MaxLength="150" Height="28" IsEnabled="False" ToolTip="Referencia del reembolso externo"/>
             <TextBlock Text="El sistema no devuelve dinero por sí solo. Verifique la entrega o transferencia y no repita un reembolso ante errores." TextWrapping="Wrap" Foreground="#475569" Margin="0,6,0,0"/>
-            <TextBlock x:Name="EstadoText" Foreground="#991B1B" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            <TextBlock x:Name="EstadoText" Foreground="#0F766E" TextWrapping="Wrap" Margin="0,6,0,0"/>
         </StackPanel>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="ActualizarButton" Content="Actualizar" Click="Actualizar_Click" Padding="14,8" Margin="0,0,8,0"/>
-            <Button x:Name="AnularButton" Content="Registrar anulación" Click="Anular_Click" Padding="14,8" Background="#B91C1C" Foreground="White" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button x:Name="AnularButton" Content="Registrar anulación" Click="Anular_Click" Padding="14,8" Background="#0F766E" Foreground="White" IsEnabled="False" Margin="0,0,8,0"/>
             <Button Content="Cerrar" Click="Cerrar_Click" Padding="14,8"/>
         </StackPanel>
     </Grid>
