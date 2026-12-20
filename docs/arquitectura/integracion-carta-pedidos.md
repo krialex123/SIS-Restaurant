@@ -45,3 +45,14 @@ Los dispositivos detrás de una misma IP comparten el cupo. No se interpretan ca
 La web conserva la credencial en sessionStorage. Si se pierde, un nuevo escaneo no acredita la identidad anterior. No recuperar pedidos por el QR común o por el número de mesa. Verificar con caja antes de volver a pedir. Una recuperación futura necesitará un mecanismo privado, revocable y limitado a la atención.
 
 Para validar desde un celular físico, usar una instancia de pruebas con HTTPS, origen exacto autorizado, caja de prueba y mesa abierta. Comparar sede, salón y mesa con el POS. Reemplazar el QR después de validarlo y comprobar el 410 al intentar abrir la sesión anterior. Repetir con el QR vigente, registrar un pedido, decidir en caja y consultar el resultado en el celular. No publicar tokens ni capturas que los contengan.
+
+## Volver a Mis pedidos después de cerrar la pestaña
+
+1. Servir la carta y la API en el mismo origen HTTPS. Por ejemplo, si la carta se abre en `https://carta.example/`, configurar `Modo=Api` y `ApiBaseUrl=https://carta.example/`. Enrutar `/api/v1/public/` a la API y conservar HTTPS hasta Kestrel. No publicar las rutas del POS para la carta.
+2. Mantener las claves de ASP.NET Core Data Protection protegidas y persistentes. Si hay varias réplicas deben compartir las claves y el identificador de aplicación. No registrar cookies, credenciales ni cuerpos de apertura.
+3. Hacer un pedido, anotar el número, cerrar la pestaña y volver a escanear el mismo QR en el mismo perfil del navegador. Verificar en **Mis pedidos** que sigue el pedido original. En otro perfil debe aparecer una lista vacía. En equipos compartidos borrar los datos del sitio al cambiar de usuario.
+4. Cerrar la atención desde caja y abrir otra. Confirmar desde una pestaña nueva que los pedidos previos ya no aparecen. Si se perdió la sesión durante un envío, consultar a caja antes de repetirlo.
+
+Al reescanear, la carta añade el UUID opcional `comensalAnterior` a `POST /mesa/sesion`. El identificador guardado en el dispositivo permite seleccionar una cookie de recuperación protegida (`__Host-sis-`, HttpOnly, Secure, SameSite=Strict). La API requiere HTTPS y `Sec-Fetch-Site: same-origin`. Comprueba la credencial contra MySQL, el QR, la atención y el comensal. Recuperar conserva el vencimiento original de dos horas y no vuelve a enviar el pedido. Las consultas de pedidos siguen exigiendo Bearer.
+
+Con HTTP, puertos distintos, datos del sitio borrados, cookies bloqueadas, credencial revocada o vencida, la carta solo puede abrir una sesión nueva si la mesa sigue habilitada. Las sesiones emitidas antes del despliegue carecen de cookie. La prueba `bash datos/verificar.sh` usa un certificado temporal y simula los encabezados del navegador. La prueba con celular físico se hace por separado.
