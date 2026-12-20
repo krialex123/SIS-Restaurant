@@ -15,13 +15,14 @@ public partial class MainWindow
             _operacionCliente || _procesandoCobro || _procesandoLogin) return;
         if (_cobroIncierto) { ActualizarPanelCobroPendiente(); return; }
         if (Application.Current is AppCaja app)
-            new PedidosQrWindow(app) { Owner = this }.ShowDialog();
+            new PedidosQrWindow(app.BandejaQr, () => app.EstadoPedidos) { Owner = this }.ShowDialog();
     }
 }
 
 public partial class PedidosQrWindow : Window
 {
-    private readonly AppCaja _app;
+    private readonly BandejaQrLocal? _local;
+    private readonly Func<string> _estado;
     private readonly DispatcherTimer _reloj = new() { Interval = TimeSpan.FromSeconds(5) };
     private IReadOnlyList<PedidoLocalQr>? _anteriores;
     private List<ResumenPedidoQr> _pedidos = [];
@@ -29,9 +30,10 @@ public partial class PedidosQrWindow : Window
     private bool _filtrando;
     private Guid? _visible;
 
-    public PedidosQrWindow(AppCaja app)
+    public PedidosQrWindow(BandejaQrLocal? local, Func<string> estado)
     {
-        _app = app;
+        _local = local;
+        _estado = estado;
         InitializeComponent();
         Ayuda.Text = "Selecciona un pedido para ver sus productos.";
         _reloj.Tick += Actualizar;
@@ -42,8 +44,8 @@ public partial class PedidosQrWindow : Window
     private async void Actualizar(object? sender, EventArgs e)
     {
         if (_ocupada) return;
-        Conexion.Text = _app.EstadoPedidos;
-        if (_app.BandejaQr is not { } local)
+        Conexion.Text = _estado();
+        if (_local is not { } local)
         {
             Ayuda.Text = "La bandeja está desactivada. Configura la sincronización de pedidos en esta caja y reinicia el POS.";
             return;
@@ -124,7 +126,7 @@ public partial class PedidosQrWindow : Window
     private async void Decidir(bool aceptar)
     {
         if (_ocupada || Lista.SelectedItem is not ResumenPedidoQr { PuedeDecidir: true } p ||
-            _app.BandejaQr is not { } local) return;
+            _local is not { } local) return;
         var motivo = aceptar ? null : Motivo.Text.Trim();
         if (!aceptar && string.IsNullOrEmpty(motivo))
         {

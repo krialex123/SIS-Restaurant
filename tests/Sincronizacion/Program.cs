@@ -94,10 +94,10 @@ try
         try { await ajena.SincronizarAsync(); throw new Exception("Faltó rechazar el origen"); }
         catch (InvalidDataException) { }
     }
-    var inicial = ResumenPedidoQr.Desde(local.Leer().Single(x => x.Id == a));
-    Verificar(inicial.PuedeDecidir && inicial.Coincide(inicial.Numero.ToLowerInvariant()) &&
-        inicial.Coincide($"Mesa {inicial.MesaNumero:00}") &&
-        inicial.Total == inicial.Lineas.Sum(x => x.Subtotal), "Detalle de caja");
+    var detalleInicial = ResumenPedidoQr.Desde(local.Leer().Single(x => x.Id == a));
+    Verificar(detalleInicial.PuedeDecidir && detalleInicial.Coincide(detalleInicial.Numero.ToLowerInvariant()) &&
+        detalleInicial.Coincide($"Mesa {detalleInicial.MesaNumero:00}") &&
+        detalleInicial.Total == detalleInicial.Lineas.Sum(x => x.Subtotal), "Detalle de caja");
     Verificar(!ResumenPedidoQr.Desde(local.Leer().Single(x => x.Id == a) with { PuedeDecidir = false }).PuedeDecidir,
         "Acciones visibles en modo lectura");
     local.Encolar(a, true);

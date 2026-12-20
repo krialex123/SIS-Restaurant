@@ -47,6 +47,16 @@ jobs:
       - name: Compilar solucion
         run: dotnet build POS-CAFETERIA-G.slnx --configuration Release --no-restore
 
+      - name: Verificar bandeja WPF con pedidos ficticios
+        run: dotnet run --project tests/BandejaWpf/BandejaWpf.csproj -c Release
+
+      - name: Guardar vista de caja de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: pedidos-qr
+          path: pedidos-qr.png
+          retention-days: 7
+
   pruebas-web:
     name: Pruebas de la carta web
     runs-on: ubuntu-latest
