@@ -8,7 +8,7 @@ El POS confirma en SQLite aun cuando haya internet. La API es la única puerta d
 - La empresa agrupa clientes y catálogo. Cada sucursal define moneda, versión de carta, publicación, precio, disponibilidad, dispositivos, salones, mesas y QR. Para dos RUC diferentes usar empresas independientes. No compartir automáticamente clientes entre empresas.
 - Los UUID se escriben en formato D minúsculo. Las claves externas incluyen el ámbito del padre. La API debe resolver empresa y sucursal a partir de un contexto autorizado. Un UUID por sí solo no acredita acceso.
 - Un cliente sin documento lleva tipo y número NULL. Normalizar al importar. Nunca generar un cliente obligatorio por cada comensal. Los QR guardan el hash de 32 bytes. Al reemplazar uno, revocar el anterior y crear el nuevo en una sola transacción.
-- La cola SQLite se prueba en un archivo temporal. No se ha migrado el POS ni se ha habilitado envío automático. Los productos centrales todavía no son una réplica del catálogo local.
+- La sincronización opcional de pedidos requiere instalación explícita en el archivo SQLite existente. La cola experimental de ventas sigue aislada. Los productos centrales todavía no son una réplica del catálogo local.
 
 ## Desarrollo en Windows
 
@@ -48,7 +48,7 @@ Con Central configurada, enviar por HTTPS un POST con JSON `{"token":"<64 caract
 
 ## Pedidos QR con MySQL
 
-Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala 001, 002, 003 y 004 en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
+Antes de actualizar la API, aplicar `datos/mysql/002_pedidos.sql` una sola vez sobre 001. El cambio a CartaEfectiva es obligatorio incluso con los pedidos apagados. Compose instala 001, 002, 003, 004 y 005 en volúmenes nuevos. Para un volumen existente, detener la API, respaldar la base y probar primero la restauración en otra instancia. Usar una cuenta de migraciones autorizada para crear tablas, vista y trigger. En caso de error restaurar la copia porque el DDL confirma por separado. Conservar los permisos de administración fuera de la API.
 
 Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true`. La API de apertura y cierre se describe más abajo. Falta conectar la interfaz WPF. Un QR por sí solo permite leer la carta. Para pedir se exige una sesión de mesa abierta. No hay comprobación de presencia física. Mantener la función desactivada en producción hasta disponer de controles operativos y límites de solicitudes.
 
@@ -71,7 +71,7 @@ Activar en pruebas con `ConnectionStrings__Central` y `Pedidos__Habilitados=true
 3. La creación devuelve 201 con el pedido, estado Enviado y pago PendienteEnCaja. Guardar la clave antes de enviar. Ante red incierta reintentar con la misma sesión, clave y cuerpo. 200 devuelve el pedido existente. 409 conflicto_idempotencia indica que cambió el contenido. Ante 409 carta_cambiada refrescar la carta y solicitar confirmación antes de generar otra clave. 422 indica campos inválidos. El límite inicial es 100 líneas distintas por producto y observación, 1 a 20 unidades por línea y 140 caracteres por comentario u observación.
 4. Consultar `GET /api/v1/public/pedidos/{id}` con el mismo Bearer. 401 indica sesión inválida. 404 evita revelar pedidos ajenos. Al perder la sesión con un envío incierto, verificar con caja antes de repetir el pedido.
 
-El servidor toma los precios vigentes y conserva los importes históricos. El trigger incrementa VersionCarta al actualizar precio, publicación o disponibilidad de ProductoSucursal. Los bloqueos activos se comprueban al enviar. Los demás escritores del catálogo deben versionar también cambios de moneda, altas, bajas y sustituciones dentro de su transacción. No se descuenta inventario ni se registra un cobro. EventoSincronizacion queda pendiente de consumo por el POS.
+El servidor toma los precios vigentes y conserva los importes históricos. El trigger incrementa VersionCarta al actualizar precio, publicación o disponibilidad de ProductoSucursal. Los bloqueos activos se comprueban al enviar. Los demás escritores del catálogo deben versionar también cambios de moneda, altas, bajas y sustituciones dentro de su transacción. No se descuenta inventario ni se registra un cobro. El POS puede consumir EventoSincronizacion siguiendo la sección de sincronización.
 
 Ejecutar `bash datos/verificar.sh` para reproducir las pruebas HTTP y SQL en sis_prueba. El ajuste de permisos para crear triggers en ese contenedor descartable no se aplica al servidor del restaurante.
 
@@ -166,3 +166,40 @@ Aceptar mantiene el pago pendiente. Rechazar tampoco crea un cobro. Excluir los 
 ### Reproducción
 
 Ejecutar `bash datos/verificar.sh` desde la raíz. Los casos de bandeja crean datos temporales en sis_prueba. El escenario de reversión provoca un fallo al insertar el evento y comprueba que el pedido siga pendiente sin un nuevo registro de historial. También se prueban solicitudes simultáneas con decisiones iguales y opuestas.
+
+## Sincronización de pedidos QR
+
+El piloto guarda en el mismo archivo SQLite del POS las últimas versiones de pedidos QR y las decisiones de caja. No importa ventas, comprobantes, pagos, turnos ni existencias. El cliente utiliza la API y jamás necesita la contraseña de MySQL. La opción está apagada por defecto.
+
+### Preparar una caja de prueba
+
+1. Detener el POS y preparar una copia consistente y respaldada. Verificar las migraciones EF del POS en esa copia. Usar un archivo por dispositivo y no abrir dos instancias sobre el mismo archivo.
+2. Aplicar `datos/mysql/005_recepcion_pos.sql` después de 004 si el volumen ya existe. En la API habilitar Central, `Pos__Habilitado=true` y `Pedidos__Habilitados=true`. Conceder VerPedidos al dispositivo y DecidirPedidos solo si está autorizado.
+3. En la copia SQLite existente ejecutar una vez `datos/sqlite/002_pedidos_pos.sql`. No aplicar el prototipo `001_cola.sql`. El siguiente ejemplo de PowerShell utiliza sqlite3 y comprueba primero que la ruta corresponde a un archivo existente.
+
+```powershell
+if (-not (Test-Path -LiteralPath $env:RUTA_DB -PathType Leaf)) { throw "Selecciona la copia de pruebas" }
+sqlite3 -bail "$env:RUTA_DB" ".read datos/sqlite/002_pedidos_pos.sql"
+if ($LASTEXITCODE -ne 0) { throw "Revisar la copia antes de continuar" }
+```
+
+4. Definir en el proceso del escritorio `SIS_API_URL` con la raíz HTTPS sin el sufijo /api/v1, `SIS_EMPRESA_ID`, `SIS_SUCURSAL_ID` y `SIS_DISPOSITIVO_ID` con los UUID provisionados, `SIS_TOKEN_POS` con el secreto del dispositivo y `SIS_SYNC_PEDIDOS=1`. No escribir secretos en el repositorio, argumentos ni capturas. HTTP se admite solo en loopback para pruebas. Reiniciar el POS.
+5. Comprobar la primera sincronización en línea. El archivo queda ligado a esa empresa, sucursal y dispositivo. No cambiar sus identificadores para reutilizarlo en otro local. Para detener los reintentos desactivar SIS_SYNC_PEDIDOS y reiniciar. No eliminar el archivo ni las decisiones pendientes.
+
+### Contrato para la interfaz
+
+En WPF `App.BandejaQr` expone la bandeja opcional y `App.EstadoPedidos` el último estado del proceso. Conectar los controles al usuario autorizado. Leer SQLite fuera del hilo visual con `Leer()`. Cada fila contiene el JSON de detalle de caja, la versión y ResultadoDecision. Encolar una sola vez con `Encolar(id, true)` o `Encolar(id, false, motivo)`. La autorización local refleja el último permiso conocido. La API vuelve a validar permisos en cada envío.
+
+- pendiente significa que la decisión solo está en el equipo. No tratarla como cobro ni enviar una segunda comanda.
+- confirmada significa que la API aceptó el cambio o reconoció un reintento idéntico.
+- conflicto conserva el estado central. Mostrarlo al cajero y no sobreescribirlo automáticamente.
+
+La interfaz visual debe distinguir estos casos. No almacenar el token en la bandeja. Ante pérdida de permisos el encargado debe verificar la autorización antes de reanudar envíos.
+
+### Recuperación
+
+GET /api/v1/pos/eventos entrega hasta 25 avisos sin confirmar por dispositivo. El cliente obtiene el detalle actual, ignora versiones anteriores y confirma cada aviso con POST /api/v1/pos/eventos/{id}/confirmar después del commit SQLite. Un acuse repetido es seguro. Los acuses se registran en RecepcionEventoPos, sin marcar el evento global para todas las cajas. Una caída de red no borra la cola. El intervalo normal es 5 segundos después de cada ciclo con espera progresiva hasta 60 segundos tras errores. Al reiniciar se vuelve a consultar la API. Sin internet se conservan los pedidos descargados. Los nuevos se reciben al recuperar la conexión.
+
+Restaurar una copia antigua es distinto de reiniciar. Detener la caja, conservar y conciliar las decisiones aún pendientes del archivo anterior y respaldar ambas bases. Para descargar otra vez el historial retenido, un administrador debe retirar los acuses en RecepcionEventoPos **solo** de la empresa, sucursal y dispositivo restaurados. Los eventos centrales deben conservarse. Las decisiones que únicamente existían en un archivo perdido no se recuperan desde MySQL.
+
+Ejecutar `bash datos/verificar.sh` para la integración entre la API, MySQL descartable y un archivo SQLite temporal. Incluye fallo antes del commit, acuse repetido, dos cajas, pérdida de conexión, reapertura, aceptación ya registrada con respuesta incierta, conflicto y rechazo. No prueba la interfaz gráfica.

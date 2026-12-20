@@ -10,7 +10,8 @@ public static class MesaEndpoints
 
     public static void MapMesaEndpoints(this WebApplication app)
     {
-        var grupo = app.MapGroup("/api/v1/public").WithTags("Carta por mesa");
+        var grupo = app.MapGroup("/api/v1/public").WithTags("Carta por mesa")
+            .RequireRateLimiting(LimitesPublicos.Carta);
         grupo.MapPost("/mesa/validar", (SolicitudQr qr, CentralDbContext db, HttpContext http) =>
             ConsultarAsync(qr, db, http, incluirCarta: false));
         grupo.MapPost("/carta/mesa", (SolicitudQr qr, CentralDbContext db, HttpContext http) =>
@@ -31,7 +32,7 @@ public static class MesaEndpoints
             System.Data.IsolationLevel.RepeatableRead, ct);
         var mesas = await db.Database.SqlQuery<MesaPublica>($"""
             SELECT q.EmpresaId, q.SucursalId, s.Nombre AS Sede, q.MesaId,
-                   l.Nombre AS Salon, m.Numero, s.Moneda, s.VersionCarta, q.RevocadoUtc
+                   m.SalonId, l.Nombre AS Salon, m.Numero, s.Moneda, s.VersionCarta, q.RevocadoUtc
             FROM MesaQr q
             JOIN Mesa m ON m.EmpresaId=q.EmpresaId AND m.SucursalId=q.SucursalId AND m.Id=q.MesaId
             JOIN Salon l ON l.EmpresaId=m.EmpresaId AND l.SucursalId=m.SucursalId AND l.Id=m.SalonId
@@ -48,7 +49,7 @@ public static class MesaEndpoints
         if (!incluirCarta)
             return Results.Ok(new
             {
-                qr.Token, mesa.SucursalId, mesa.Sede, mesa.MesaId, mesa.Salon, mesa.Numero,
+                qr.Token, mesa.SucursalId, mesa.Sede, mesa.MesaId, mesa.SalonId, mesa.Salon, mesa.Numero,
                 // Límite de visualización para la web. No autoriza pedidos ni pagos.
                 venceUtc = DateTimeOffset.UtcNow.AddHours(2)
             });
@@ -73,6 +74,7 @@ public static class MesaEndpoints
         public Guid EmpresaId { get; init; }
         public Guid SucursalId { get; init; }
         public Guid MesaId { get; init; }
+        public Guid SalonId { get; init; }
         public required string Sede { get; init; }
         public required string Salon { get; init; }
         public int Numero { get; init; }

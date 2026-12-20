@@ -38,6 +38,11 @@ if fase == "inicial":
     assert centro["sucursalId"] != norte["sucursalId"]
     salon, = api("pos/salones", a)
     assert centro["salonId"] == salon["id"] and centro == mesa(lectura)
+    qr_centro = {"token": "ab"*32}
+    assert api("public/mesa/validar", None, "POST", 200, qr_centro)["salonId"] == salon["id"]
+    for token, estado, codigo in [("mal", 400, "qr_invalido"), ("00"*32, 404, "qr_invalido"),
+                                  ("ab"*32, 403, "mesa_no_habilitada")]:
+        assert api("public/mesa/sesion", None, "POST", estado, {"token": token}) == {"codigo": codigo}
     ruta = "pos/mesas/" + norte["id"]
     local = "pos/mesas/" + centro["id"]
     api(ruta+"/abrir", a, "POST", 404)
@@ -57,6 +62,7 @@ elif fase == "rotacion":
     nuevo = api(rotar, b, "POST")
     api(rotar, b, "POST", 409)
     api("public/mesa/validar", None, "POST", 410, {"token": "cd"*32})
+    assert api("public/mesa/sesion", None, "POST", 410, {"token": "cd"*32}) == {"codigo": "qr_revocado"}
     consulta = "public/pedidos/11111111-1111-1111-1111-111111111111"
     api(consulta, anterior["token"], estado=401)
     cuerpo = {"token": nuevo["token"]}
@@ -64,12 +70,13 @@ elif fase == "rotacion":
     cliente = api("public/mesa/sesion", None, "POST", 200, cuerpo)
     api(ruta+"/cerrar/"+sesion, b, "POST", 204)
     api(consulta, cliente["token"], estado=401)
-    api("public/mesa/sesion", None, "POST", 403, cuerpo)
+    assert api("public/mesa/sesion", None, "POST", 403, cuerpo)["codigo"] == "mesa_no_habilitada"
     siguiente = api(ruta+"/abrir", b, "POST")["sesionMesaId"]
     api(ruta+"/cerrar/"+sesion, b, "POST", 409)
     api(ruta+"/cerrar/"+siguiente, b, "POST", 204)
     api(qr+"/"+nuevo["qrId"], b, "DELETE", 204)
     api("public/mesa/validar", None, "POST", 410, cuerpo)
+    assert api("public/mesa/sesion", None, "POST", 410, cuerpo)["codigo"] == "qr_revocado"
     assert mesa(b)["qrId"] is None
     emitido = api(qr, b, "POST")
     assert mesa(b)["qrId"] == emitido["qrId"]
@@ -85,6 +92,7 @@ elif fase == "revocada":
 elif fase == "inactiva":
     m = mesa(b)
     assert not m["activo"]
+    assert api("public/mesa/sesion", None, "POST", 404, {"token": "cd"*32})["codigo"] == "qr_invalido"
     api("pos/mesas/"+m["id"]+"/abrir", b, "POST", 409)
 else:
     raise ValueError(fase)

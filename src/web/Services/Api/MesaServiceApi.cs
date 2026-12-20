@@ -96,7 +96,11 @@ public sealed class MesaServiceApi(
 
         try
         {
-            using var respSesion = await http.PostAsJsonAsync(RutaSesion, new SolicitudQrApi(limpio), JsonOpciones, ct);
+            // El identificador selecciona la cookie HttpOnly. La API verifica su contenido y vigencia.
+            var recuperar = anterior is not null && !_identidadesRechazadas.Contains(anterior)
+                ? anterior.SesionComensalId : (Guid?)null;
+            using var respSesion = await http.PostAsJsonAsync(RutaSesion,
+                new AperturaApi(limpio, recuperar), JsonOpciones, ct);
             if (!respSesion.IsSuccessStatusCode)
             {
                 var estado = await ClasificarErrorQrAsync(respSesion, ct);
@@ -131,7 +135,7 @@ public sealed class MesaServiceApi(
                 Numero: mesa.Numero,
                 VenceUtc: vence,
                 SesionMesaId: sesion.SesionMesaId,
-                SalonId: default,
+                SalonId: mesa.SalonId,
                 SesionComensalId: sesion.SesionComensalId,
                 TokenComensal: sesion.Token);
 
@@ -193,6 +197,8 @@ public sealed class MesaServiceApi(
         }
 
         // Actualiza metadatos visibles de la mesa por si cambió el nombre de sede/salón, conservando el Bearer y la sesión.
+        // Mantener la clave de carrito y reintentos de la sesión ya iniciada, incluso si
+        // se creó con una API anterior sin SalonId. Una nueva sesión tomará el ID actual.
         return candidata with { Sede = mesa.Sede, Salon = mesa.Salon, Numero = mesa.Numero };
     }
 
@@ -224,6 +230,7 @@ public sealed class MesaServiceApi(
     private static bool EsErrorDeRed(Exception ex, CancellationToken ct)
         => ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 
+    private sealed record AperturaApi(string Token, Guid? ComensalAnterior);
     private sealed record SolicitudQrApi(string Token);
     private sealed record ErrorCodigoApi(string? Codigo);
 
@@ -234,7 +241,8 @@ public sealed class MesaServiceApi(
         Guid MesaId,
         string Salon,
         int Numero,
-        DateTimeOffset VenceUtc);
+        DateTimeOffset VenceUtc,
+        Guid SalonId = default);
 
     private sealed record SesionComensalApi(
         Guid SesionMesaId,

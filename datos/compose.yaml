@@ -15,8 +15,9 @@ services:
       - ./mysql/002_pedidos.sql:/docker-entrypoint-initdb.d/002_pedidos.sql:ro
       - ./mysql/003_acceso_pos.sql:/docker-entrypoint-initdb.d/003_acceso_pos.sql:ro
       - ./mysql/004_bandeja_pos.sql:/docker-entrypoint-initdb.d/004_bandeja_pos.sql:ro
+      - ./mysql/005_recepcion_pos.sql:/docker-entrypoint-initdb.d/005_recepcion_pos.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u sis_dev sis_restaurant -e 'SELECT VerPedidos,DecidirPedidos FROM AccesoPos LIMIT 1'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u sis_dev sis_restaurant -e 'SELECT 1 FROM RecepcionEventoPos LIMIT 1'"]
       interval: 5s
       timeout: 4s
       retries: 30

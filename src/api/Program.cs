@@ -12,6 +12,7 @@ if (!string.IsNullOrWhiteSpace(central))
 
 // Documentación de la API.
 builder.Services.AddOpenApi();
+builder.Services.AddDataProtection();
 
 // Monitoreo del servicio.
 builder.Services.AddHealthChecks();
@@ -24,12 +25,57 @@ builder.Services.AddCors(cors => cors.AddPolicy("CartaWeb", politica =>
         politica.WithOrigins(origenes)
             .WithMethods("GET", "POST")
             .WithHeaders("Content-Type", "Authorization", "Idempotency-Key")
-            .WithExposedHeaders("Location");
+            .WithExposedHeaders("Location", "Retry-After");
 }));
 
+builder.AgregarLimitesPublicos();
 var app = builder.Build();
+if (app.Configuration.GetValue<bool>("Carta:Publicar"))
+{
+    if (!app.Environment.IsProduction() || string.IsNullOrWhiteSpace(central) ||
+        !app.Configuration.GetValue<bool>("Pedidos:Habilitados") || app.Configuration.GetValue<bool>("Pos:Habilitado") ||
+        !app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
+        throw new InvalidOperationException("La carta pública requiere Production, MySQL, pedidos, web publicada y POS deshabilitado.");
+
+    app.Use(async (http, siguiente) =>
+    {
+        if (!http.Request.IsHttps)
+        {
+            http.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        http.Response.Headers["X-Frame-Options"] = "DENY";
+        var ruta = http.Request.Path;
+        if (ruta.StartsWithSegments("/api") && !ruta.StartsWithSegments("/api/v1/public"))
+        {
+            http.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        if (!ruta.StartsWithSegments("/api") && !ruta.StartsWithSegments("/health") &&
+            (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)) &&
+            !Path.HasExtension(ruta.Value))
+            http.Request.Path = "/index.html";
+
+        await siguiente();
+    });
+    var tipos = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+    tipos.Mappings[".wasm"] = "application/wasm";
+    tipos.Mappings[".dat"] = "application/octet-stream";
+    tipos.Mappings[".blat"] = "application/octet-stream";
+    tipos.Mappings[".webcil"] = "application/octet-stream";
+    tipos.Mappings[".mjs"] = "text/javascript";
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        ContentTypeProvider = tipos,
+        OnPrepareResponse = contexto => contexto.Context.Response.Headers.CacheControl = "no-cache"
+    });
+}
+app.UseRouting();
 app.UseWhen(http => http.Request.Path.StartsWithSegments("/api/v1/public"),
     rama => rama.UseCors("CartaWeb"));
+app.UseRateLimiter();
 var pos = !string.IsNullOrWhiteSpace(central) && app.Configuration.GetValue<bool>("Pos:Habilitado");
 
 app.Use(async (http, siguiente) =>

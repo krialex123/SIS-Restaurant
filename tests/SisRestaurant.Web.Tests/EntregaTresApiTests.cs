@@ -18,6 +18,7 @@ public class EntregaTresApiTests
 {
     private static readonly JsonSerializerOptions JsonWeb = new(JsonSerializerDefaults.Web);
 
+    private static readonly Guid SalonCentro = Guid.Parse("01a0f80c-432c-4b55-9ab3-f595c95d73fc");
     private static readonly Guid SucursalCentro = Guid.Parse("550e8400-e29b-41d4-a716-446655440001");
     private static readonly Guid SucursalNorte = Guid.Parse("550e8400-e29b-41d4-a716-446655440002");
     private static readonly Guid MesaCentro01 = Guid.Parse("550e8400-e29b-41d4-a717-000000000001");
@@ -49,6 +50,7 @@ public class EntregaTresApiTests
         Assert.Equal(EstadoQr.Valido, rCentro.Estado);
         Assert.Equal("Sede Centro", rCentro.Contexto!.Sede);
         Assert.Equal("Salón Principal", rCentro.Contexto.Salon);
+        Assert.Equal(SalonCentro, rCentro.Contexto.SalonId);
         Assert.Equal(1, rCentro.Contexto.Numero);
         Assert.NotEqual(QrCentro01, rCentro.Contexto.TokenComensal);
         await mesaState.EstablecerAsync(rCentro.Contexto);
@@ -717,6 +719,7 @@ public class EntregaTresApiTests
                     sucursalId = m.Config.SucursalId,
                     sede = m.Config.Sede,
                     mesaId = m.Config.MesaId,
+                    salonId = m.Config.SucursalId == SucursalCentro ? SalonCentro : Guid.Empty,
                     salon = m.Config.Salon,
                     numero = m.Config.Numero,
                     venceUtc = DateTimeOffset.UtcNow.AddHours(2),

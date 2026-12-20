@@ -1,5 +1,7 @@
 """Ejecutar solo desde verificar.sh contra el contenedor de prueba."""
 import json
+import os
+import ssl
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +30,25 @@ qr = {"token": "ab" * 32}
 otra = {"token": "cd" * 32}
 fase = sys.argv[1]
 api("mesa/sesion", otra, esperado=(403,))
-_, sesion = api("mesa/sesion", qr)
+def abrir(anterior=None, cookie=None, sitio="same-origin"):
+    headers = {"Content-Type": "application/json", "Sec-Fetch-Site": sitio}
+    if cookie:
+        headers["Cookie"] = cookie
+    cuerpo = dict(qr, comensalAnterior=anterior)
+    req = Request("https://127.0.0.1:5197/api/v1/public/mesa/sesion",
+                  json.dumps(cuerpo).encode(), headers)
+    contexto = ssl.create_default_context(cafile=os.environ["SIS_CERT_PRUEBA"])
+    with urlopen(req, timeout=20, context=contexto) as resp:
+        return json.load(resp), resp.headers.get("Set-Cookie")
+
+
+if fase == "inicial":
+    sesion, cabecera = abrir()
+    assert cabecera.startswith("__Host-sis-")
+    assert all(v in cabecera.lower() for v in ("secure", "httponly", "samesite=strict", "expires=", "path=/"))
+    assert sesion["token"] not in cabecera
+else:
+    _, sesion = api("mesa/sesion", qr)
 token = sesion["token"]
 _, carta = api("carta/mesa", qr)
 plato, = carta["productos"]
@@ -61,6 +81,17 @@ elif fase == "inicial":
     assert resultado["estado"] == "Enviado" and resultado["estadoPago"] == "PendienteEnCaja"
     ruta = "pedidos/" + resultado["id"]
     assert api(ruta, token=token)[1] == resultado
+    anterior = sesion["sesionComensalId"]
+    cookie = cabecera.split(";")[0]
+    recuperada, renovacion = abrir(anterior, cookie)
+    assert renovacion is None and recuperada["token"] == token
+    assert recuperada["sesionComensalId"] == anterior
+    assert api(ruta, token=recuperada["token"])[1] == resultado
+    for ajena, _ in (abrir(anterior), abrir(anterior, cookie + "xxx"),
+                     abrir(str(uuid.uuid4()), cookie), abrir(anterior, cookie, "cross-site")):
+        assert ajena["sesionComensalId"] != anterior
+        api(ruta, token=ajena["token"], esperado=(404,))
+    print("OK recuperación HTTPS del pedido y aislamiento de comensales")
     otro = api("mesa/sesion", qr)[1]["token"]
     api(ruta, token=otro, esperado=(404,))
     assert api("pedidos", token=token)[1] == [resultado]
