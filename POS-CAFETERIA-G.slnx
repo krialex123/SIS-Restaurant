@@ -15,4 +15,7 @@
     <Project Path="tests/SisRestaurant.Api.Tests/SisRestaurant.Api.Tests.csproj" />
     <Project Path="tests/SisRestaurant.Web.Tests/SisRestaurant.Web.Tests.csproj" />
   </Folder>
+  <Folder Name="/herramientas/">
+    <Project Path="herramientas/DemoSqlite/DemoSqlite.csproj" />
+  </Folder>
 </Solution>
