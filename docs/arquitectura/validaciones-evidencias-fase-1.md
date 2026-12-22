@@ -37,3 +37,6 @@ La ejecución gráfica de WPF (`net10.0-windows`) no puede renderizarse en el en
 
 ### D. GitHub Actions (CI)
 - Se registra por separado en el comentario del PR #33 una vez finalizados los checks del último commit subido a `feature/fase-01-pos-ui` (incluyendo `Compilacion completa Windows` y `Pruebas automatizadas Docker`).
+
+## 3. Revisión final de Fase 1 (correcciones posteriores a `b447cb3`)
+Ver `docs/arquitectura/revision-final-fase-1-pr33.md`. Las pruebas automatizadas (dominio, selección, filtros, consistencia e integración SQLite en bases temporales) se distinguen de las comprobaciones manuales en Windows (recorrido con la misma base del PR #42 y capturas en 1280×720, 1366×768 y 1920×1080) y de los comportamientos simulados (salones, mesas, selección y bocetos).

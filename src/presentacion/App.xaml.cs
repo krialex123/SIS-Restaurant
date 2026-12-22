@@ -53,7 +53,7 @@ public partial class App : Application
     {
         if (args.Any(a => string.Equals(a, "--demo-mesas", StringComparison.OrdinalIgnoreCase)))
         {
-            MainWindow = new MesasWindow();
+            MainWindow = new MesasWindow(MesasWindow.LeerTamanoDemo(args));
             MainWindow.Show();
             return true;
         }

@@ -52,10 +52,11 @@ public sealed class RevisionPr33Fase1Tests
         Assert.Equal(14.00m, p103.Saldo);
         Assert.True(p103.SeleccionableParaCobro);
 
-        Assert.Contains("Simulación", m04.ResumenSeleccionSimulacion);
-        Assert.Contains("S/ 202.00", m04.ResumenSeleccionSimulacion);
-        Assert.Contains("S/ 46.00", m04.ResumenSeleccionSimulacion);
-        Assert.Contains("S/ 156.00", m04.ResumenSeleccionSimulacion);
+        // El resumen de presentación se arma en DetalleMesaViewModel (src/presentacion).
+        var resumen = SalonesMesasSimulacion.CalcularResumen(m04, new SeleccionCobroSimulada(m04.PedidosEfectivos));
+        Assert.Equal(202.00m, resumen.ConsumoTotal);
+        Assert.Equal(46.00m, resumen.Pagado);
+        Assert.Equal(156.00m, resumen.SaldoPendiente);
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public sealed class RevisionPr33Fase1Tests
         var m04 = Assert.Single(mesas, m => m.EtiquetaMesa == "M-04");
         Assert.Equal("Ocupada", m04.Estado);
         Assert.True(m04.EsQrActivo);
-        Assert.Equal("QR: Activo", m04.EtiquetaQr);
+        Assert.Equal("Activo", m04.EstadoQr);
         Assert.Equal("En preparación", m04.EstadoPreparacion);
         Assert.Equal("Pago parcial", m04.EstadoPago);
 
@@ -86,8 +87,8 @@ public sealed class RevisionPr33Fase1Tests
         Assert.All(qrActivos, m =>
         {
             Assert.True(m.EsQrActivo);
-            Assert.Equal("QR: Activo", m.EtiquetaQr);
-            Assert.DoesNotContain("Por confirmar", m.EtiquetaQr, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Activo", m.EstadoQr);
+            Assert.DoesNotContain("Por confirmar", m.EstadoQr, StringComparison.OrdinalIgnoreCase);
         });
 
         Assert.DoesNotContain(qrActivos, m => m.EtiquetaMesa == "M-03");
@@ -96,17 +97,20 @@ public sealed class RevisionPr33Fase1Tests
         var qrPorConfirmar = SalonesMesasSimulacion.FiltrarMesas(mesas, "Todos", "QR por confirmar");
         Assert.Contains(qrPorConfirmar, m => m.EtiquetaMesa == "M-03");
         Assert.Contains(qrPorConfirmar, m => m.EtiquetaMesa == "VIP-2");
-        Assert.All(qrPorConfirmar, m => Assert.Equal("QR: Por confirmar", m.EtiquetaQr));
+        Assert.All(qrPorConfirmar, m => Assert.Equal("Por confirmar", m.EstadoQr));
     }
 
     [Fact]
     public void ColoresOcupada_CoincidenEntreLeyendaYTarjetasSinUsarRojo()
     {
-        var coloresOcupada = SalonesMesasSimulacion.ObtenerColoresOcupacion("Ocupada");
-        Assert.Equal("#1E293B", coloresOcupada.BordeHex);
-        Assert.Equal("#1E293B", coloresOcupada.TextoHex);
-        Assert.DoesNotContain("8B1E1E", coloresOcupada.BordeHex, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("FEE2E2", coloresOcupada.FondoHex, StringComparison.OrdinalIgnoreCase);
+        // Los colores viven en presentación; se verifican en el código fuente y el XAML.
+        var raizColores = IntentarObtenerRaizConPresentacion();
+        if (raizColores is not null)
+        {
+            var paleta = File.ReadAllText(Path.Combine(raizColores, "src", "presentacion", "Modelos", "SalonesMesasPresentacion.cs"));
+            Assert.Contains(@"EstadoOcupacionMesa.Ocupada => new(""#1E293B"", ""#E2E8F0"", ""#1E293B"")", paleta);
+            Assert.DoesNotContain("8B1E1E", paleta, StringComparison.OrdinalIgnoreCase);
+        }
 
         var raiz = IntentarObtenerRaizConPresentacion();
         if (raiz is null) return;

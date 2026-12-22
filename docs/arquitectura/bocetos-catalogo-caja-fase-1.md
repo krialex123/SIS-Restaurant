@@ -54,3 +54,7 @@ dotnet build POS-CAFETERIA-G.slnx -c Release --no-incremental
 ## 5. Evidencias visuales
 - `docs/evidencias/fase-01/despues/catalogo_boceto_window.png`
 - `docs/evidencias/fase-01/despues/caja_boceto_window.png` (complementa `caja.png`)
+
+## 6. Revisión final de Fase 1
+- `CajaBocetoWindow` recibe la cuenta simulada de la mesa seleccionada en `MesasWindow` (misma mesa, pedidos, saldos e importe seleccionado). Sin mesa seleccionada o con `--demo-boceto-caja`, muestra la cuenta por defecto `M-04` como vista simulada de demostración.
+- `--demo-mesas --tamano 1280x720` (o `1366x768`, `1920x1080`) fija el tamaño inicial de `MesasWindow`.

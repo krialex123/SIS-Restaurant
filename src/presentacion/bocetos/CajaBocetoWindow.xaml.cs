@@ -1,47 +1,82 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
+using PosCafeteria.Dominio;
 
 namespace CafeDeMamaOliPOS.Bocetos;
 
+/// <summary>
+/// Boceto de caja (simulación). Solo muestra la cuenta simulada recibida desde
+/// Salones y Mesas o la cuenta por defecto M-04. No usa servicios ni SQLite.
+/// </summary>
 public partial class CajaBocetoWindow : Window
 {
-    public sealed record CuentaPendienteDemo(string Origen, string Referencia, string EstadoSync, decimal Total, bool RequiereRevision)
+    public sealed record FilaPedidoCuenta(
+        string Codigo,
+        string Comensal,
+        string ImporteTexto,
+        string PagadoTexto,
+        string SaldoTexto,
+        string SeleccionTexto);
+
+    public CuentaCajaSimulada Cuenta { get; }
+
+    public CajaBocetoWindow() : this(null)
     {
-        public string TotalTexto => $"S/ {Total:0.00}";
     }
 
-    private readonly List<CuentaPendienteDemo> _cuentas =
-    [
-        new("Local", "Venta #2 · Público General", "Local OK", 0.00m, false),
-        new("Mesa", "Mesa 02 · Salón Principal", "Pendiente sync", 84.50m, true),
-        new("QR", "QR-M03 · Sesión activa", "Por confirmar", 26.00m, true)
-    ];
-
-    public CajaBocetoWindow()
+    /// <param name="cuenta">Cuenta simulada de la mesa seleccionada; null usa la cuenta por defecto (M-04).</param>
+    public CajaBocetoWindow(CuentaCajaSimulada? cuenta)
     {
         InitializeComponent();
-        GridCuentas.ItemsSource = _cuentas;
-        GridCuentas.SelectedIndex = 0;
+        Cuenta = cuenta ?? SalonesMesasSimulacion.CrearCuentaCajaPorDefecto();
+        MostrarCuenta(Cuenta);
     }
 
-    private void GridCuentas_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void MostrarCuenta(CuentaCajaSimulada c)
     {
-        if (GridCuentas.SelectedItem is not CuentaPendienteDemo c) return;
-        var baseNeto = c.Total / 1.18m;
-        var igv = c.Total - baseNeto;
-        TxtRef.Text = $"{c.Origen} · {c.Referencia}";
-        TxtSubtotal.Text = $"Subtotal: S/ {baseNeto:0.00}";
-        TxtIgv.Text = $"IGV (18%): S/ {igv:0.00}";
-        TxtTotal.Text = $"Total: S/ {c.Total:0.00}";
-        TxtAlerta.Text = c.RequiereRevision ? "Aviso: verificar cierre de cuenta/QR antes de emitir comprobante." : string.Empty;
+        TxtOrigenCuenta.Text = c.EsCuentaPorDefecto
+            ? $"Vista simulada de demostración · cuenta por defecto {c.CodigoMesa} (no hay mesa seleccionada en Salones y Mesas)."
+            : $"Cuenta simulada recibida desde Salones y Mesas · mesa {c.CodigoMesa}.";
+
+        var comensales = c.CantidadComensales > 0 ? $" · {c.CantidadPedidos} pedidos · {c.CantidadComensales} comensales" : string.Empty;
+        TxtCuentaTitulo.Text = $"{c.CodigoMesa} · {c.SalonNombre}{comensales}";
+        TxtRef.Text = $"Mesa {c.CodigoMesa} · {c.SalonNombre}";
+
+        GridPedidos.ItemsSource = c.Pedidos.Count > 0
+            ? c.Pedidos.Select(p => new FilaPedidoCuenta(
+                p.Codigo,
+                p.Comensal,
+                Moneda(p.Importe),
+                Moneda(p.Pagado),
+                Moneda(p.SaldoPendiente),
+                !p.PuedeSeleccionarseParaCobro ? "Pagado · Excluido" : p.EstaSeleccionadoParaCobro ? "Seleccionado" : "No seleccionado")).ToList()
+            : new List<FilaPedidoCuenta>
+            {
+                new("—", "Sin pedidos individuales", Moneda(c.ConsumoTotal), Moneda(c.Pagado), Moneda(c.SaldoPendiente),
+                    c.SaldoPendiente > 0m ? "Saldo de la mesa" : "Sin saldo")
+            };
+
+        TxtConsumo.Text = $"Consumo total: {Moneda(c.ConsumoTotal)}";
+        TxtPagado.Text = $"Pagado: {Moneda(c.Pagado)}";
+        TxtPendiente.Text = $"Saldo pendiente: {Moneda(c.SaldoPendiente)}";
+        TxtSeleccionado.Text = Moneda(c.ImporteSeleccionado);
+        TxtSeleccionDetalle.Text = c.Pedidos.Count == 0
+            ? "La mesa no tiene pedidos individuales; se considera el saldo pendiente de la mesa."
+            : c.PedidosSeleccionados.Count == 0
+                ? "Ningún pedido seleccionado para cobrar."
+                : $"Pedidos seleccionados: {string.Join(", ", c.PedidosSeleccionados)}.";
+        TxtAlerta.Text = c.Pedidos.Any(p => !p.PuedeSeleccionarseParaCobro)
+            ? "Los pedidos pagados quedan excluidos del cobro."
+            : string.Empty;
     }
 
     private void SimularConciliacion_Click(object sender, RoutedEventArgs e)
     {
-        if (GridCuentas.SelectedItem is CuentaPendienteDemo c)
-            TxtEstado.Text = $"Demo: {c.Referencia} marcada para revisión previa (simulación, sin alterar caja).";
+        TxtEstado.Text = $"Demo: cuenta de {Cuenta.CodigoMesa} marcada para revisión previa por {Moneda(Cuenta.ImporteSeleccionado)} (simulación, sin alterar caja).";
     }
 
     private void BtnCerrar_Click(object sender, RoutedEventArgs e) => Close();
+
+    private static string Moneda(decimal valor) => $"S/ {valor:0.00}";
 }

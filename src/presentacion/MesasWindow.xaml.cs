@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using CafeDeMamaOliPOS.Bocetos;
+using CafeDeMamaOliPOS.Modelos;
 using PosCafeteria.Dominio;
 
 namespace CafeDeMamaOliPOS;
@@ -12,23 +13,57 @@ namespace CafeDeMamaOliPOS;
 public partial class MesasWindow : Window
 {
     private readonly List<MesaPrototipo> _mesas;
+    private readonly List<MesaSimuladaViewModel> _mesasVista;
     private readonly List<string> _salones;
+    private readonly DetalleMesaViewModel _detalle = new();
     private string _salonSeleccionado = "Todos";
     private string _estadoSeleccionado = "Todos";
 
-    public MesasWindow()
+    public MesasWindow() : this(null)
+    {
+    }
+
+    /// <param name="tamanoDemo">Tamaño inicial opcional (ancho, alto) para capturas en modo demostración.</param>
+    public MesasWindow((double Ancho, double Alto)? tamanoDemo)
     {
         InitializeComponent();
 
+        if (tamanoDemo is { } t)
+        {
+            Width = t.Ancho;
+            Height = t.Alto;
+        }
+
         _mesas = SalonesMesasSimulacion.CrearMesasDemo();
+        _mesasVista = _mesas.Select(m => new MesaSimuladaViewModel(m)).ToList();
         _salones = ["Todos", .. _mesas.Select(m => m.SalonNombre).Distinct()];
+        PanelDetalleMesa.DataContext = _detalle;
 
         RenderizarFiltros();
-        AplicarFiltro("Todos");
 
-        var mesaEjemplo = _mesas.FirstOrDefault(m => m.EtiquetaMesa == "M-04") ?? _mesas.FirstOrDefault();
+        var mesaEjemplo = _mesas.FirstOrDefault(m => m.EtiquetaMesa == SalonesMesasSimulacion.MesaCuentaPorDefecto);
         if (mesaEjemplo is not null)
-            MostrarDetalleMesa(mesaEjemplo);
+            _detalle.Seleccionar(mesaEjemplo);
+
+        AplicarFiltro("Todos");
+    }
+
+    /// <summary>Interpreta "--tamano 1280x720" (también 1366x768 o 1920x1080). Devuelve null si no se indica o es inválido.</summary>
+    public static (double Ancho, double Alto)? LeerTamanoDemo(IReadOnlyList<string> args)
+    {
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (!string.Equals(args[i], "--tamano", StringComparison.OrdinalIgnoreCase)) continue;
+            var partes = args[i + 1].ToLowerInvariant().Split('x');
+            if (partes.Length == 2 &&
+                double.TryParse(partes[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ancho) &&
+                double.TryParse(partes[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var alto) &&
+                ancho >= 960 && alto >= 600)
+            {
+                return (ancho, alto);
+            }
+        }
+        return null;
     }
 
     private void RenderizarFiltros()
@@ -72,9 +107,26 @@ public partial class MesasWindow : Window
         _salonSeleccionado = salon;
 
         var filtradas = SalonesMesasSimulacion.FiltrarMesas(_mesas, salon, _estadoSeleccionado);
+        var codigos = filtradas.Select(m => m.EtiquetaMesa).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        ListaMesas.ItemsSource = filtradas;
+        ListaMesas.ItemsSource = _mesasVista.Where(v => codigos.Contains(v.EtiquetaMesa)).ToList();
         TxtResumen.Text = $"Mostrando {filtradas.Count} de {_mesas.Count} mesas · Salón: {salon} · Estado: {_estadoSeleccionado} (Simulación)";
+
+        // Estado vacío en el área de tarjetas.
+        TxtSinResultados.Visibility = filtradas.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Conserva la selección solo si la mesa sigue dentro del resultado filtrado.
+        var resultado = SalonesMesasSimulacion.ResolverSeleccionTrasFiltro(filtradas, _detalle.CodigoMesaSeleccionada);
+        if (resultado.MesaSeleccionada is null)
+        {
+            _detalle.Limpiar();
+            MostrarDetalleVacio(resultado.Mensaje);
+        }
+        else
+        {
+            MostrarDetalleSeleccionado();
+        }
+
         RenderizarFiltros();
     }
 
@@ -86,46 +138,64 @@ public partial class MesasWindow : Window
 
     private void BtnSeleccionarMesa_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: MesaPrototipo mesa })
-            MostrarDetalleMesa(mesa);
+        if (sender is Button { Tag: MesaSimuladaViewModel vista })
+        {
+            _detalle.Seleccionar(vista.Mesa);
+            MostrarDetalleSeleccionado();
+        }
     }
 
-    private void MostrarDetalleMesa(MesaPrototipo mesa)
+    private void BtnDesmarcarTodos_Click(object sender, RoutedEventArgs e)
     {
-        TxtSeleccion.Text = mesa.ResumenSeleccionSimulacion;
+        _detalle.DesmarcarTodos();
+        ActualizarTextosSeleccion();
+    }
+
+    private void MostrarDetalleSeleccionado()
+    {
+        var vista = _detalle.MesaVista;
+        if (vista is null) return;
+        var mesa = vista.Mesa;
+
+        PanelContenidoDetalle.Visibility = Visibility.Visible;
+        PanelSinSeleccion.Visibility = Visibility.Collapsed;
+
         TxtDetalleTitulo.Text = $"{mesa.EtiquetaMesa} · {mesa.Capacidad} pers.";
         TxtDetalleSalon.Text = $"{mesa.SalonNombre} · Vista de demostración (Simulación)";
 
-        BdrDetalleOcupacion.Background = CrearBrush(mesa.FondoEstadoHex);
-        TxtDetalleOcupacion.Foreground = CrearBrush(mesa.TextoEstadoHex);
-        TxtDetalleOcupacion.Text = mesa.EtiquetaOcupacion;
+        PintarBadge(BdrDetalleOcupacion, TxtDetalleOcupacion, vista.FondoEstadoHex, vista.TextoEstadoHex, vista.EtiquetaOcupacion);
+        PintarBadge(BdrDetalleQr, TxtDetalleQr, vista.QrBadgeFondoHex, vista.QrBadgeTextoHex, vista.EtiquetaQr);
+        PintarBadge(BdrDetallePrep, TxtDetallePrep, vista.PrepBadgeFondoHex, vista.PrepBadgeTextoHex, vista.EtiquetaPreparacion);
+        PintarBadge(BdrDetallePago, TxtDetallePago, vista.PagoBadgeFondoHex, vista.PagoBadgeTextoHex, vista.EtiquetaPago);
 
-        BdrDetalleQr.Background = CrearBrush(mesa.QrBadgeFondoHex);
-        TxtDetalleQr.Foreground = CrearBrush(mesa.QrBadgeTextoHex);
-        TxtDetalleQr.Text = mesa.EtiquetaQr;
-
-        BdrDetallePrep.Background = CrearBrush(mesa.PrepBadgeFondoHex);
-        TxtDetallePrep.Foreground = CrearBrush(mesa.PrepBadgeTextoHex);
-        TxtDetallePrep.Text = mesa.EtiquetaPreparacion;
-
-        BdrDetallePago.Background = CrearBrush(mesa.PagoBadgeFondoHex);
-        TxtDetallePago.Foreground = CrearBrush(mesa.PagoBadgeTextoHex);
-        TxtDetallePago.Text = mesa.EtiquetaPago;
-
-        TxtDetalleConsumo.Text = $"S/ {mesa.TotalConsumoEfectivo:0.00}";
-        TxtDetallePagado.Text = mesa.TotalPagadoTexto;
-        TxtDetallePendiente.Text = mesa.SaldoPendienteTexto;
-
-        ListaPedidosDetalle.ItemsSource = mesa.PedidosEfectivos;
-        TxtSinPedidos.Visibility = mesa.TienePedidosIndividuales ? Visibility.Collapsed : Visibility.Visible;
         TxtTituloPedidos.Text = mesa.TienePedidosIndividuales
-            ? $"Pedidos individuales ({mesa.PedidosEfectivos.Count} pedidos · {mesa.CantidadComensales} comensales)"
+            ? $"Pedidos individuales ({mesa.CantidadPedidos} pedidos · {mesa.CantidadComensales} comensales)"
             : "Pedidos individuales por comensal";
+        TxtSinPedidos.Visibility = mesa.TienePedidosIndividuales ? Visibility.Collapsed : Visibility.Visible;
+        BtnDesmarcarTodos.Visibility = mesa.TienePedidosIndividuales ? Visibility.Visible : Visibility.Collapsed;
+
+        ActualizarTextosSeleccion();
+    }
+
+    private void MostrarDetalleVacio(string mensaje)
+    {
+        PanelContenidoDetalle.Visibility = Visibility.Collapsed;
+        PanelSinSeleccion.Visibility = Visibility.Visible;
+        TxtSinSeleccion.Text = mensaje;
+        TxtSeleccion.Text = mensaje;
+    }
+
+    private void ActualizarTextosSeleccion()
+    {
+        if (_detalle.HayMesaSeleccionada)
+            TxtSeleccion.Text = _detalle.ResumenSeleccionTexto;
     }
 
     private void BtnAbrirBocetoCaja_Click(object sender, RoutedEventArgs e)
     {
-        var ventana = new CajaBocetoWindow { Owner = this };
+        // Si hay una mesa seleccionada, el boceto de caja recibe esa misma cuenta simulada.
+        var cuenta = _detalle.CrearCuentaParaCaja();
+        var ventana = new CajaBocetoWindow(cuenta) { Owner = this };
         ventana.ShowDialog();
     }
 
@@ -138,6 +208,13 @@ public partial class MesasWindow : Window
     private void BtnCerrar_Click(object sender, RoutedEventArgs e)
     {
         Close();
+    }
+
+    private static void PintarBadge(Border fondo, TextBlock texto, string fondoHex, string textoHex, string contenido)
+    {
+        fondo.Background = CrearBrush(fondoHex);
+        texto.Foreground = CrearBrush(textoHex);
+        texto.Text = contenido;
     }
 
     private static Brush CrearBrush(string hex) =>

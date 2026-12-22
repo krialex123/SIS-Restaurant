@@ -4,8 +4,55 @@ using System.Linq;
 
 namespace PosCafeteria.Dominio;
 
-public sealed record ColoresEstadoMesa(string BordeHex, string FondoHex, string TextoHex);
+// ============================================================================
+// Simulación de salones, mesas y pedidos individuales (Fase 1).
+// Solo reglas de negocio, datos ficticios y cálculos. Sin colores, etiquetas
+// visuales, formatos de presentación ni controles WPF (eso vive en
+// src/presentacion/Modelos). No accede a SQLite ni a servicios reales.
+// ============================================================================
 
+public enum EstadoOcupacionMesa { Disponible, Ocupada, Reservada, FueraDeServicio }
+public enum EstadoQrMesa { Inactivo, Activo, PorConfirmar }
+public enum EstadoPreparacionMesa { SinPedido, PendienteAceptacion, EnPreparacion, Listo }
+public enum EstadoPagoMesa { SinConsumo, PendienteCobro, PagoParcial, Pagado }
+
+public static class EstadosMesaTexto
+{
+    public const string Todos = "Todos";
+
+    public static string Texto(this EstadoOcupacionMesa e) => e switch
+    {
+        EstadoOcupacionMesa.Disponible => "Disponible",
+        EstadoOcupacionMesa.Ocupada => "Ocupada",
+        EstadoOcupacionMesa.Reservada => "Reservada",
+        _ => "Fuera de servicio"
+    };
+
+    public static string Texto(this EstadoQrMesa e) => e switch
+    {
+        EstadoQrMesa.Activo => "Activo",
+        EstadoQrMesa.PorConfirmar => "Por confirmar",
+        _ => "Inactivo"
+    };
+
+    public static string Texto(this EstadoPreparacionMesa e) => e switch
+    {
+        EstadoPreparacionMesa.PendienteAceptacion => "Pend. aceptación",
+        EstadoPreparacionMesa.EnPreparacion => "En preparación",
+        EstadoPreparacionMesa.Listo => "Listo",
+        _ => "Sin pedido"
+    };
+
+    public static string Texto(this EstadoPagoMesa e) => e switch
+    {
+        EstadoPagoMesa.PendienteCobro => "Pend. cobro",
+        EstadoPagoMesa.PagoParcial => "Pago parcial",
+        EstadoPagoMesa.Pagado => "Pagado",
+        _ => "Sin consumo"
+    };
+}
+
+/// <summary>Pedido individual de un comensal dentro de una atención simulada.</summary>
 public sealed record PedidoComensalDemo(
     string Codigo,
     string Comensal,
@@ -14,84 +61,47 @@ public sealed record PedidoComensalDemo(
     decimal Pagado,
     bool PagadoCompleto)
 {
-    public decimal Saldo => Math.Max(0m, Total - Pagado);
-    public bool SeleccionableParaCobro => !PagadoCompleto && Saldo > 0m;
+    /// <summary>Saldo restante del pedido (en pagos parciales, solo lo que falta).</summary>
+    public decimal SaldoPendiente => Math.Max(0m, Total - Pagado);
 
-    public string EstadoCobroEtiqueta => PagadoCompleto || Saldo <= 0m
-        ? "Pagado · Excluido"
-        : Pagado > 0m
-            ? $"Pago parcial · Pend. S/ {Saldo:0.00}"
-            : "Pendiente de cobro";
+    /// <summary>Compatibilidad con el nombre anterior.</summary>
+    public decimal Saldo => SaldoPendiente;
 
-    public string EstadoCobroFondoHex => PagadoCompleto || Saldo <= 0m
-        ? "#DCFCE7"
-        : Pagado > 0m
-            ? "#FEF3C7"
-            : "#E0F2FE";
+    /// <summary>Un pedido solo puede seleccionarse si le queda saldo pendiente.</summary>
+    public bool PuedeSeleccionarseParaCobro => !PagadoCompleto && SaldoPendiente > 0m;
 
-    public string EstadoCobroTextoHex => PagadoCompleto || Saldo <= 0m
-        ? "#166534"
-        : Pagado > 0m
-            ? "#92400E"
-            : "#0369A1";
+    /// <summary>Compatibilidad con el nombre anterior (indica si PUEDE seleccionarse).</summary>
+    public bool SeleccionableParaCobro => PuedeSeleccionarseParaCobro;
 
-    public string TotalTexto => $"S/ {Total:0.00}";
-    public string PagadoTexto => $"S/ {Pagado:0.00}";
-    public string SaldoTexto => $"S/ {Saldo:0.00}";
-
-    public string ResumenCobro => PagadoCompleto
-        ? $"{Codigo} pagado (excluido · S/ {Saldo:0.00})"
-        : $"{Codigo} saldo S/ {Saldo:0.00}";
+    public bool EsPagoParcial => PuedeSeleccionarseParaCobro && Pagado > 0m;
 }
 
+/// <summary>Mesa simulada con cuatro ejes independientes: ocupación, QR, preparación y pago.</summary>
 public sealed record MesaPrototipo(
     int Numero,
     string SalonNombre,
     int Capacidad,
-    string Estado,
-    bool QrActivo,
+    EstadoOcupacionMesa Ocupacion,
+    EstadoQrMesa Qr,
     decimal Consumo,
     string? CodigoPersonalizado = null,
-    string? IndicadorOperativo = null,
-    string EstadoQr = "Inactivo",
-    string EstadoPreparacion = "Sin pedido",
-    string EstadoPago = "Sin consumo",
+    EstadoPreparacionMesa Preparacion = EstadoPreparacionMesa.SinPedido,
+    EstadoPagoMesa Pago = EstadoPagoMesa.SinConsumo,
     IReadOnlyList<PedidoComensalDemo>? Pedidos = null)
 {
     public string EtiquetaMesa => string.IsNullOrWhiteSpace(CodigoPersonalizado)
         ? $"Mesa {Numero:00}"
         : CodigoPersonalizado;
 
-    public string CapacidadTexto => $"Capacidad: {Capacidad} personas";
+    // Textos canónicos de estado (los mismos que usan los filtros).
+    public string Estado => Ocupacion.Texto();
+    public string EstadoQr => Qr.Texto();
+    public string EstadoPreparacion => Preparacion.Texto();
+    public string EstadoPago => Pago.Texto();
 
-    public bool EsQrActivo =>
-        QrActivo && string.Equals(EstadoQr, "Activo", StringComparison.OrdinalIgnoreCase);
-
-    public bool EsQrPorConfirmar =>
-        string.Equals(EstadoQr, "Por confirmar", StringComparison.OrdinalIgnoreCase);
-
-    public string EtiquetaOcupacion => $"Ocupación: {Estado}";
-
-    public string EtiquetaQr => EsQrActivo
-        ? "QR: Activo"
-        : EsQrPorConfirmar
-            ? "QR: Por confirmar"
-            : "QR: Inactivo";
-
-    public string EtiquetaPreparacion => $"Prep: {EstadoPreparacion}";
-
-    public string EtiquetaPago => $"Pago: {EstadoPago}";
-
-    public string DetalleQr
-    {
-        get
-        {
-            var qr = EsQrActivo ? "QR activo" : EsQrPorConfirmar ? "QR por confirmar" : "QR inactivo";
-            return string.IsNullOrWhiteSpace(IndicadorOperativo)
-                ? $"Mesa · {qr}"
-                : $"{IndicadorOperativo} · {qr}";
-        }
-    }
+    public bool QrActivo => Qr == EstadoQrMesa.Activo;
+    public bool EsQrActivo => Qr == EstadoQrMesa.Activo;
+    public bool EsQrPorConfirmar => Qr == EstadoQrMesa.PorConfirmar;
 
     public IReadOnlyList<PedidoComensalDemo> PedidosEfectivos => Pedidos ?? Array.Empty<PedidoComensalDemo>();
 
@@ -101,77 +111,134 @@ public sealed record MesaPrototipo(
 
     public decimal TotalPagadoEfectivo => PedidosEfectivos.Count > 0
         ? PedidosEfectivos.Sum(p => p.Pagado)
-        : (string.Equals(EstadoPago, "Pagado", StringComparison.OrdinalIgnoreCase) ? Consumo : 0m);
+        : (Pago == EstadoPagoMesa.Pagado ? Consumo : 0m);
 
     public decimal SaldoPendienteEfectivo => PedidosEfectivos.Count > 0
-        ? PedidosEfectivos.Where(p => p.SeleccionableParaCobro).Sum(p => p.Saldo)
+        ? PedidosEfectivos.Where(p => p.PuedeSeleccionarseParaCobro).Sum(p => p.SaldoPendiente)
         : Math.Max(0m, TotalConsumoEfectivo - TotalPagadoEfectivo);
 
-    public int CantidadComensales => PedidosEfectivos.Count > 0
-        ? PedidosEfectivos.Select(p => p.Comensal).Distinct(StringComparer.OrdinalIgnoreCase).Count()
-        : 0;
+    public int CantidadComensales => PedidosEfectivos
+        .Select(p => p.Comensal)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Count();
 
-    public int CantidadPedidosExcluidos => PedidosEfectivos.Count(p => !p.SeleccionableParaCobro);
+    public int CantidadPedidos => PedidosEfectivos.Count;
+
+    public int CantidadPedidosExcluidos => PedidosEfectivos.Count(p => !p.PuedeSeleccionarseParaCobro);
 
     public bool TienePedidosIndividuales => PedidosEfectivos.Count > 0;
-
-    public string ConsumoTexto => TotalConsumoEfectivo > 0 ? $"S/ {TotalConsumoEfectivo:0.00}" : "Sin consumo";
-    public string TotalPagadoTexto => $"S/ {TotalPagadoEfectivo:0.00}";
-    public string SaldoPendienteTexto => $"S/ {SaldoPendienteEfectivo:0.00}";
-
-    public ColoresEstadoMesa ColoresOcupacion => SalonesMesasSimulacion.ObtenerColoresOcupacion(Estado);
-    public string BordeEstadoHex => ColoresOcupacion.BordeHex;
-    public string FondoEstadoHex => ColoresOcupacion.FondoHex;
-    public string TextoEstadoHex => ColoresOcupacion.TextoHex;
-
-    public string QrBadgeFondoHex => EsQrActivo ? "#CCFBF1" : EsQrPorConfirmar ? "#FEF3C7" : "#F1F5F9";
-    public string QrBadgeTextoHex => EsQrActivo ? "#0F766E" : EsQrPorConfirmar ? "#92400E" : "#475569";
-
-    public string PrepBadgeFondoHex => EstadoPreparacion switch
-    {
-        "Pend. aceptación" => "#F3E8FF",
-        "En preparación" => "#E0F2FE",
-        "Listo" => "#CCFBF1",
-        _ => "#F1F5F9"
-    };
-
-    public string PrepBadgeTextoHex => EstadoPreparacion switch
-    {
-        "Pend. aceptación" => "#7C3AED",
-        "En preparación" => "#0369A1",
-        "Listo" => "#0F766E",
-        _ => "#475569"
-    };
-
-    public string PagoBadgeFondoHex => EstadoPago switch
-    {
-        "Pagado" => "#DCFCE7",
-        "Pago parcial" or "Pend. cobro" => "#FEF3C7",
-        _ => "#F1F5F9"
-    };
-
-    public string PagoBadgeTextoHex => EstadoPago switch
-    {
-        "Pagado" => "#166534",
-        "Pago parcial" or "Pend. cobro" => "#B45309",
-        _ => "#475569"
-    };
-
-    public string ResumenSeleccionSimulacion
-    {
-        get
-        {
-            if (PedidosEfectivos.Count == 0)
-                return $"Seleccionada: {EtiquetaMesa} ({SalonNombre}) · {EtiquetaOcupacion} · {EtiquetaQr} · {EtiquetaPreparacion} · {EtiquetaPago} · {ConsumoTexto} (Simulación)";
-
-            return $"Seleccionada: {EtiquetaMesa} ({SalonNombre}) · {PedidosEfectivos.Count} pedidos / {CantidadComensales} comensales · Consumo: S/ {TotalConsumoEfectivo:0.00} · Pagado: S/ {TotalPagadoEfectivo:0.00} · Pendiente: S/ {SaldoPendienteEfectivo:0.00} · Excluidos (pagados): {CantidadPedidosExcluidos} (Simulación)";
-        }
-    }
 }
+
+/// <summary>
+/// Selección simulada de pedidos para cobrar. Diferencia "puede seleccionarse"
+/// (regla de negocio) de "está seleccionado" (decisión del cajero).
+/// </summary>
+public sealed class SeleccionCobroSimulada
+{
+    private readonly List<PedidoComensalDemo> _pedidos;
+    private readonly HashSet<string> _seleccionados = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="seleccionarPendientesPorDefecto">Si es true, los pedidos con saldo quedan marcados al inicio.</param>
+    public SeleccionCobroSimulada(IEnumerable<PedidoComensalDemo> pedidos, bool seleccionarPendientesPorDefecto = true)
+    {
+        _pedidos = pedidos.ToList();
+        if (seleccionarPendientesPorDefecto)
+            foreach (var p in _pedidos.Where(p => p.PuedeSeleccionarseParaCobro))
+                _seleccionados.Add(p.Codigo);
+    }
+
+    public IReadOnlyList<PedidoComensalDemo> Pedidos => _pedidos;
+
+    public bool PuedeSeleccionarse(string codigo) =>
+        Buscar(codigo)?.PuedeSeleccionarseParaCobro ?? false;
+
+    public bool EstaSeleccionado(string codigo) =>
+        _seleccionados.Contains(codigo) && PuedeSeleccionarse(codigo);
+
+    /// <summary>Marca o desmarca un pedido. Devuelve false si el pedido no existe o no puede seleccionarse.</summary>
+    public bool EstablecerSeleccion(string codigo, bool seleccionado)
+    {
+        if (!PuedeSeleccionarse(codigo))
+        {
+            _seleccionados.Remove(codigo);
+            return false;
+        }
+
+        if (seleccionado) _seleccionados.Add(codigo);
+        else _seleccionados.Remove(codigo);
+        return true;
+    }
+
+    public void DesmarcarTodos() => _seleccionados.Clear();
+
+    public void MarcarTodosLosPendientes()
+    {
+        foreach (var p in _pedidos.Where(p => p.PuedeSeleccionarseParaCobro))
+            _seleccionados.Add(p.Codigo);
+    }
+
+    public IReadOnlyList<PedidoComensalDemo> PedidosSeleccionados =>
+        _pedidos.Where(p => EstaSeleccionado(p.Codigo)).ToList();
+
+    /// <summary>Suma únicamente el saldo restante de los pedidos seleccionados.</summary>
+    public decimal ImporteSeleccionado => PedidosSeleccionados.Sum(p => p.SaldoPendiente);
+
+    public int CantidadSeleccionados => PedidosSeleccionados.Count;
+
+    private PedidoComensalDemo? Buscar(string codigo) =>
+        _pedidos.FirstOrDefault(p => string.Equals(p.Codigo, codigo, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Resumen de importes de una mesa, con el importe seleccionado para cobrar.</summary>
+public sealed record ResumenMesaSimulada(
+    decimal ConsumoTotal,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    decimal ImporteSeleccionado,
+    int CantidadPedidos,
+    int CantidadComensales,
+    int CantidadSeleccionados);
+
+public sealed record ResultadoSeleccionFiltro(
+    MesaPrototipo? MesaSeleccionada,
+    bool SeleccionConservada,
+    bool SinResultados,
+    string Mensaje);
+
+public sealed record PedidoCuentaCajaSimulada(
+    string Codigo,
+    string Comensal,
+    string Descripcion,
+    decimal Importe,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    bool PuedeSeleccionarseParaCobro,
+    bool EstaSeleccionadoParaCobro);
+
+/// <summary>Cuenta simulada que MesasWindow entrega al boceto de caja.</summary>
+public sealed record CuentaCajaSimulada(
+    string CodigoMesa,
+    string SalonNombre,
+    int CantidadComensales,
+    int CantidadPedidos,
+    decimal ConsumoTotal,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    IReadOnlyList<PedidoCuentaCajaSimulada> Pedidos,
+    IReadOnlyList<string> PedidosSeleccionados,
+    decimal ImporteSeleccionado,
+    bool EsCuentaPorDefecto);
 
 public static class SalonesMesasSimulacion
 {
     public const string SalonExtenso = "Salón Panorámico de Eventos y Grupos";
+    public const string MesaCuentaPorDefecto = "M-04";
+
+    public const string MensajeSinMesaSeleccionada =
+        "Ninguna mesa seleccionada. Elige una mesa del listado para ver su detalle (Simulación).";
+
+    public const string MensajeSinResultados =
+        "No hay mesas que coincidan con el salón y el estado seleccionados (Simulación).";
 
     public static readonly IReadOnlyList<string> FiltrosEstado =
     [
@@ -190,15 +257,6 @@ public static class SalonesMesasSimulacion
         "Pagado"
     ];
 
-    public static ColoresEstadoMesa ObtenerColoresOcupacion(string estado) => estado switch
-    {
-        "Disponible" or "Libre" => new("#15803D", "#DCFCE7", "#166534"),
-        "Ocupada" => new("#1E293B", "#E2E8F0", "#1E293B"),
-        "Reservada" => new("#1D4ED8", "#DBEAFE", "#1E40AF"),
-        "Fuera de servicio" => new("#475569", "#F1F5F9", "#475569"),
-        _ => new("#CBD5E1", "#F1F5F9", "#0F172A")
-    };
-
     public static IReadOnlyList<PedidoComensalDemo> CrearEjemploCuatroComensales() =>
     [
         new("P-101", "Comensal 1 (Ana)", "Entrada + Bebida", 32.00m, 32.00m, true),
@@ -213,30 +271,191 @@ public static class SalonesMesasSimulacion
         var pedidosCuatroComensales = CrearEjemploCuatroComensales();
         return
         [
-            new(1, "Salón Principal", 4, "Disponible", false, 0m, "M-01", null, "Inactivo", "Sin pedido", "Sin consumo"),
-            new(2, "Salón Principal", 4, "Ocupada", true, 84.50m, "M-02", "En preparación", "Activo", "En preparación", "Pend. cobro"),
-            new(3, "Salón Principal", 2, "Ocupada", false, 26.00m, "M-03", "Pend. aceptación", "Por confirmar", "Pend. aceptación", "Pend. cobro"),
-            new(4, "Salón Principal", 6, "Ocupada", true, 202.00m, "M-04", "En preparación", "Activo", "En preparación", "Pago parcial", pedidosCuatroComensales),
-            new(5, "Terraza", 4, "Disponible", false, 0m, "T-05", null, "Inactivo", "Sin pedido", "Pagado"),
-            new(6, "Terraza", 2, "Ocupada", true, 52.00m, "T-06", "Listo", "Activo", "Listo", "Pend. cobro"),
-            new(7, "Terraza", 4, "Reservada", false, 0m, "T-10", null, "Inactivo", "Sin pedido", "Sin consumo"),
-            new(8, "Segundo Piso", 6, "Fuera de servicio", false, 0m, "P2-08", null, "Inactivo", "Sin pedido", "Sin consumo"),
-            new(9, SalonExtenso, 8, "Ocupada", true, 315.00m, "VIP-1", "Pend. cobro", "Activo", "Listo", "Pend. cobro"),
-            new(10, SalonExtenso, 6, "Reservada", false, 0m, "VIP-2", "Pend. aceptación", "Por confirmar", "Pend. aceptación", "Sin consumo"),
-            new(11, SalonExtenso, 10, "Disponible", false, 0m, "VIP-10", null, "Inactivo", "Sin pedido", "Sin consumo"),
-            new(12, "Segundo Piso", 4, "Ocupada", true, 96.50m, "P2-12", "En preparación", "Activo", "En preparación", "Pend. cobro")
+            new(1, "Salón Principal", 4, EstadoOcupacionMesa.Disponible, EstadoQrMesa.Inactivo, 0m, "M-01"),
+            new(2, "Salón Principal", 4, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.Activo, 84.50m, "M-02", EstadoPreparacionMesa.EnPreparacion, EstadoPagoMesa.PendienteCobro),
+            new(3, "Salón Principal", 2, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.PorConfirmar, 26.00m, "M-03", EstadoPreparacionMesa.PendienteAceptacion, EstadoPagoMesa.PendienteCobro),
+            new(4, "Salón Principal", 6, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.Activo, 202.00m, "M-04", EstadoPreparacionMesa.EnPreparacion, EstadoPagoMesa.PagoParcial, pedidosCuatroComensales),
+            // T-05: disponible, sin pedido y sin consumo -> pago "Sin consumo" (antes figuraba "Pagado").
+            new(5, "Terraza", 4, EstadoOcupacionMesa.Disponible, EstadoQrMesa.Inactivo, 0m, "T-05"),
+            new(6, "Terraza", 2, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.Activo, 52.00m, "T-06", EstadoPreparacionMesa.Listo, EstadoPagoMesa.PendienteCobro),
+            new(7, "Terraza", 4, EstadoOcupacionMesa.Reservada, EstadoQrMesa.Inactivo, 0m, "T-10"),
+            new(8, "Segundo Piso", 6, EstadoOcupacionMesa.FueraDeServicio, EstadoQrMesa.Inactivo, 0m, "P2-08"),
+            new(9, SalonExtenso, 8, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.Activo, 315.00m, "VIP-1", EstadoPreparacionMesa.Listo, EstadoPagoMesa.PendienteCobro),
+            new(10, SalonExtenso, 6, EstadoOcupacionMesa.Reservada, EstadoQrMesa.PorConfirmar, 0m, "VIP-2", EstadoPreparacionMesa.PendienteAceptacion, EstadoPagoMesa.SinConsumo),
+            new(11, SalonExtenso, 10, EstadoOcupacionMesa.Disponible, EstadoQrMesa.Inactivo, 0m, "VIP-10"),
+            new(12, "Segundo Piso", 4, EstadoOcupacionMesa.Ocupada, EstadoQrMesa.Activo, 96.50m, "P2-12", EstadoPreparacionMesa.EnPreparacion, EstadoPagoMesa.PendienteCobro)
         ];
     }
 
     public static List<MesaPrototipo> FiltrarMesas(IEnumerable<MesaPrototipo> mesas, string salon, string estado) =>
         mesas.Where(m =>
-            (string.Equals(salon, "Todos", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(m.SalonNombre, salon, StringComparison.OrdinalIgnoreCase)) &&
-            (string.Equals(estado, "Todos", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(m.Estado, estado, StringComparison.OrdinalIgnoreCase) ||
-             (string.Equals(estado, "QR activo", StringComparison.OrdinalIgnoreCase) && m.EsQrActivo) ||
-             (string.Equals(estado, "QR por confirmar", StringComparison.OrdinalIgnoreCase) && m.EsQrPorConfirmar) ||
-             string.Equals(m.EstadoPreparacion, estado, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(m.EstadoPago, estado, StringComparison.OrdinalIgnoreCase)))
+            (EsTodos(salon) || string.Equals(m.SalonNombre, salon, StringComparison.OrdinalIgnoreCase)) &&
+            CoincideEstado(m, estado))
         .ToList();
+
+    private static bool CoincideEstado(MesaPrototipo m, string estado) =>
+        EsTodos(estado) ||
+        string.Equals(m.Estado, estado, StringComparison.OrdinalIgnoreCase) ||
+        (string.Equals(estado, "QR activo", StringComparison.OrdinalIgnoreCase) && m.EsQrActivo) ||
+        (string.Equals(estado, "QR por confirmar", StringComparison.OrdinalIgnoreCase) && m.EsQrPorConfirmar) ||
+        string.Equals(m.EstadoPreparacion, estado, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(m.EstadoPago, estado, StringComparison.OrdinalIgnoreCase);
+
+    private static bool EsTodos(string? valor) =>
+        string.IsNullOrWhiteSpace(valor) || string.Equals(valor, EstadosMesaTexto.Todos, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Decide qué mesa queda seleccionada después de filtrar: se conserva solo si
+    /// sigue dentro del resultado; si no, se limpia el detalle. Con 0 resultados
+    /// se informa un estado vacío.
+    /// </summary>
+    public static ResultadoSeleccionFiltro ResolverSeleccionTrasFiltro(
+        IReadOnlyList<MesaPrototipo> mesasFiltradas,
+        string? codigoMesaSeleccionadaActual)
+    {
+        if (mesasFiltradas.Count == 0)
+            return new ResultadoSeleccionFiltro(null, false, true, MensajeSinResultados);
+
+        if (!string.IsNullOrWhiteSpace(codigoMesaSeleccionadaActual))
+        {
+            var vigente = mesasFiltradas.FirstOrDefault(m =>
+                string.Equals(m.EtiquetaMesa, codigoMesaSeleccionadaActual, StringComparison.OrdinalIgnoreCase));
+            if (vigente is not null)
+                return new ResultadoSeleccionFiltro(vigente, true, false, string.Empty);
+        }
+
+        return new ResultadoSeleccionFiltro(null, false, false, MensajeSinMesaSeleccionada);
+    }
+
+    public static ResumenMesaSimulada CalcularResumen(MesaPrototipo mesa, SeleccionCobroSimulada? seleccion) =>
+        new(
+            mesa.TotalConsumoEfectivo,
+            mesa.TotalPagadoEfectivo,
+            mesa.SaldoPendienteEfectivo,
+            seleccion?.ImporteSeleccionado ?? 0m,
+            mesa.CantidadPedidos,
+            mesa.CantidadComensales,
+            seleccion?.CantidadSeleccionados ?? 0);
+
+    /// <summary>Construye la cuenta simulada que se muestra en el boceto de caja.</summary>
+    public static CuentaCajaSimulada CrearCuentaCaja(MesaPrototipo mesa, SeleccionCobroSimulada? seleccion, bool esCuentaPorDefecto = false)
+    {
+        seleccion ??= new SeleccionCobroSimulada(mesa.PedidosEfectivos);
+        var pedidos = mesa.PedidosEfectivos
+            .Select(p => new PedidoCuentaCajaSimulada(
+                p.Codigo, p.Comensal, p.Descripcion, p.Total, p.Pagado, p.SaldoPendiente,
+                p.PuedeSeleccionarseParaCobro, seleccion.EstaSeleccionado(p.Codigo)))
+            .ToList();
+
+        return new CuentaCajaSimulada(
+            mesa.EtiquetaMesa,
+            mesa.SalonNombre,
+            mesa.CantidadComensales,
+            mesa.CantidadPedidos,
+            mesa.TotalConsumoEfectivo,
+            mesa.TotalPagadoEfectivo,
+            mesa.SaldoPendienteEfectivo,
+            pedidos,
+            seleccion.PedidosSeleccionados.Select(p => p.Codigo).ToList(),
+            mesa.TienePedidosIndividuales ? seleccion.ImporteSeleccionado : mesa.SaldoPendienteEfectivo,
+            esCuentaPorDefecto);
+    }
+
+    public static CuentaCajaSimulada CrearCuentaCajaPorDefecto()
+    {
+        var mesa = CrearMesasDemo().First(m => m.EtiquetaMesa == MesaCuentaPorDefecto);
+        return CrearCuentaCaja(mesa, new SeleccionCobroSimulada(mesa.PedidosEfectivos), esCuentaPorDefecto: true);
+    }
+
+    /// <summary>Devuelve las contradicciones detectadas en una mesa (vacío = consistente).</summary>
+    public static IReadOnlyList<string> ValidarConsistenciaMesa(MesaPrototipo m)
+    {
+        var errores = new List<string>();
+        var id = m.EtiquetaMesa;
+        void Error(string texto) => errores.Add($"{id}: {texto}");
+
+        var consumo = m.TotalConsumoEfectivo;
+        var pagado = m.TotalPagadoEfectivo;
+        var pendiente = m.SaldoPendienteEfectivo;
+
+        if (m.Consumo < 0m) Error("consumo negativo.");
+
+        // Pago frente a importes.
+        switch (m.Pago)
+        {
+            case EstadoPagoMesa.SinConsumo:
+                if (consumo > 0m || pagado > 0m) Error("'Sin consumo' con consumo o pagos registrados.");
+                break;
+            case EstadoPagoMesa.PendienteCobro:
+                if (consumo <= 0m) Error("'Pend. cobro' sin consumo.");
+                if (pagado > 0m) Error("'Pend. cobro' con pagos registrados (debería ser 'Pago parcial').");
+                if (pendiente <= 0m) Error("'Pend. cobro' sin saldo pendiente.");
+                break;
+            case EstadoPagoMesa.PagoParcial:
+                if (pagado <= 0m || pendiente <= 0m) Error("'Pago parcial' requiere importe pagado y saldo pendiente.");
+                break;
+            case EstadoPagoMesa.Pagado:
+                if (consumo <= 0m) Error("'Pagado' sin consumo.");
+                if (pendiente > 0m) Error("'Pagado' con saldo pendiente mayor que cero.");
+                break;
+        }
+
+        // Preparación frente a consumo.
+        if (m.Preparacion == EstadoPreparacionMesa.SinPedido && consumo > 0m && m.Pago != EstadoPagoMesa.Pagado)
+            Error("'Sin pedido' con consumo pendiente de pago.");
+        if (m.Preparacion != EstadoPreparacionMesa.SinPedido && consumo <= 0m && m.Preparacion != EstadoPreparacionMesa.PendienteAceptacion)
+            Error("preparación activa sin consumo.");
+        if (m.Preparacion != EstadoPreparacionMesa.SinPedido && m.Pago == EstadoPagoMesa.SinConsumo && m.Preparacion != EstadoPreparacionMesa.PendienteAceptacion)
+            Error("preparación activa con pago 'Sin consumo'.");
+
+        // Ocupación frente a consumo, preparación y pago.
+        if (m.Ocupacion == EstadoOcupacionMesa.Disponible)
+        {
+            if (consumo > 0m) Error("'Disponible' con consumo.");
+            if (m.Pago != EstadoPagoMesa.SinConsumo) Error($"'Disponible' con pago '{m.EstadoPago}'.");
+            if (m.Preparacion != EstadoPreparacionMesa.SinPedido) Error("'Disponible' con preparación activa.");
+            if (m.Qr != EstadoQrMesa.Inactivo) Error("'Disponible' con QR activo o por confirmar.");
+        }
+        if (m.Ocupacion == EstadoOcupacionMesa.FueraDeServicio)
+        {
+            if (consumo > 0m || m.Preparacion != EstadoPreparacionMesa.SinPedido) Error("'Fuera de servicio' con consumo o preparación.");
+            if (m.Qr != EstadoQrMesa.Inactivo) Error("'Fuera de servicio' con QR activo o por confirmar.");
+        }
+        if (m.Ocupacion == EstadoOcupacionMesa.Ocupada && consumo <= 0m && m.Preparacion == EstadoPreparacionMesa.SinPedido)
+            Error("'Ocupada' sin consumo ni pedido.");
+
+        // Pedidos individuales: coherencia interna y con la tarjeta.
+        if (m.TienePedidosIndividuales)
+        {
+            if (m.Consumo != m.PedidosEfectivos.Sum(p => p.Total))
+                Error($"consumo de tarjeta {m.Consumo:0.00} distinto de la suma de pedidos {m.PedidosEfectivos.Sum(p => p.Total):0.00}.");
+
+            foreach (var p in m.PedidosEfectivos)
+            {
+                if (p.Total < 0m || p.Pagado < 0m || p.Pagado > p.Total) Error($"{p.Codigo}: importes inválidos.");
+                if (p.PagadoCompleto && p.SaldoPendiente > 0m) Error($"{p.Codigo}: marcado pagado con saldo pendiente.");
+                if (!p.PagadoCompleto && p.SaldoPendiente <= 0m) Error($"{p.Codigo}: sin saldo pero no marcado pagado.");
+            }
+
+            if (m.Pago == EstadoPagoMesa.Pagado && m.PedidosEfectivos.Any(p => p.PuedeSeleccionarseParaCobro))
+                Error("'Pagado' con pedidos pendientes.");
+            if (m.Pago == EstadoPagoMesa.PagoParcial && !(pagado > 0m && pendiente > 0m))
+                Error("'Pago parcial' no coincide con los pedidos individuales.");
+            if (m.CantidadComensales <= 0) Error("pedidos sin comensales.");
+            if (m.CantidadComensales > m.Capacidad) Error("más comensales que capacidad.");
+            if (m.PedidosEfectivos.Select(p => p.Codigo).Distinct(StringComparer.OrdinalIgnoreCase).Count() != m.CantidadPedidos)
+                Error("códigos de pedido duplicados.");
+        }
+
+        return errores;
+    }
+
+    public static IReadOnlyList<string> ValidarConsistenciaSalones(IEnumerable<MesaPrototipo> mesas)
+    {
+        var lista = mesas.ToList();
+        var errores = lista.SelectMany(ValidarConsistenciaMesa).ToList();
+        var duplicadas = lista.GroupBy(m => m.EtiquetaMesa, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1);
+        foreach (var g in duplicadas) errores.Add($"{g.Key}: código de mesa duplicado.");
+        return errores;
+    }
 }

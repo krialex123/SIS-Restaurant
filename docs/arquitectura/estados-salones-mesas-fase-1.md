@@ -33,3 +33,8 @@ Al seleccionar `M-04` (y como vista inicial de demostración), el panel lateral 
 - Filtro combinado por **salón** (`PanelFiltrosSalon` en `ScrollViewer` horizontal) y **estado** (`CmbFiltroEstado`).
 - Botones **`Boceto Caja (Demo)`** y **`Boceto Catálogo (Demo)`** junto al botón **`Cerrar`** (`MinWidth="104"`).
 - Panel lateral derecho de `360 px` con `ScrollViewer`, `WrapPanel` y `TextWrapping="Wrap"` para evitar recortes de importes, estados y textos largos.
+
+## 4. Revisión final de Fase 1
+- `T-05` (Terraza, disponible, sin pedido, sin consumo) muestra pago **Sin consumo**.
+- Colores y etiquetas visuales movidos a `src/presentacion/Modelos/SalonesMesasPresentacion.cs`; el dominio conserva solo reglas, enums y datos simulados.
+- Detalle de correcciones: `docs/arquitectura/revision-final-fase-1-pr33.md`.
