@@ -1,4 +1,4 @@
-<Window x:Class="CafeDeMamaOliPOS.RespaldoWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Respaldo | SIS-Restaurant" Width="710" Height="440" MinWidth="550" MinHeight="380" WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI">
+<Window x:Class="CafeDeMamaOliPOS.RespaldoWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Respaldo | SIS-Restaurant" Width="710" Height="440" MinWidth="550" MinHeight="380" ResizeMode="CanResize" WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI">
     <Window.Resources><ResourceDictionary Source="EstilosVentanas.xaml"/></Window.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto">
   <StackPanel Margin="24" x:Name="Formulario">

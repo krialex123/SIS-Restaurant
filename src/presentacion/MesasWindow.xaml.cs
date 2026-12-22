@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using CafeDeMamaOliPOS.Bocetos;
 using CafeDeMamaOliPOS.Modelos;
+using CafeDeMamaOliPOS.Utilidades;
 using PosCafeteria.Dominio;
 
 namespace CafeDeMamaOliPOS;
@@ -28,11 +29,19 @@ public partial class MesasWindow : Window
     {
         InitializeComponent();
 
-        if (tamanoDemo is { } t)
-        {
-            Width = t.Ancho;
-            Height = t.Alto;
-        }
+        // Tamaño inicial ajustado al área de trabajo del monitor (respeta barra de tareas y escalado).
+        // Con --demo-mesas --tamano WxH se usa ese tamaño, acotado también al área disponible.
+        VentanaResponsivaHelper.AplicarAjusteResponsivo(
+            this,
+            tamanoDemo?.Ancho ?? Width,
+            tamanoDemo?.Alto ?? Height,
+            MinWidth,
+            MinHeight);
+        SizeChanged += (_, _) => AdaptarPanelLateral();
+        AdaptarPanelLateral();
+
+        // Sincroniza el resumen inferior (TxtSeleccion) con cada cambio de selección, mesa o filtro.
+        _detalle.SeleccionCambiada += (_, _) => ActualizarTextosSeleccion();
 
         _mesas = SalonesMesasSimulacion.CrearMesasDemo();
         _mesasVista = _mesas.Select(m => new MesaSimuladaViewModel(m)).ToList();
@@ -46,6 +55,14 @@ public partial class MesasWindow : Window
             _detalle.Seleccionar(mesaEjemplo);
 
         AplicarFiltro("Todos");
+    }
+
+    /// <summary>Adapta el ancho del panel lateral al ancho disponible de la ventana.</summary>
+    private void AdaptarPanelLateral()
+    {
+        var (ancho, _) = VentanaResponsivaHelper.TamanoVisible(this);
+        if (ancho <= 0 || ColumnaDetalle is null) return;
+        ColumnaDetalle.Width = new GridLength(AjusteVentanaResponsiva.CalcularAnchoPanelLateral(ancho, 0.30, 300, 420));
     }
 
     /// <summary>Interpreta "--tamano 1280x720" (también 1366x768 o 1920x1080). Devuelve null si no se indica o es inválido.</summary>

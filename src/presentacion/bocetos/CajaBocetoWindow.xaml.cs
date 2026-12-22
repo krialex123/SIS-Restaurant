@@ -29,6 +29,8 @@ public partial class CajaBocetoWindow : Window
     public CajaBocetoWindow(CuentaCajaSimulada? cuenta)
     {
         InitializeComponent();
+        // Ajuste al área de trabajo del monitor (barra de tareas y escalado); permite redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         Cuenta = cuenta ?? SalonesMesasSimulacion.CrearCuentaCajaPorDefecto();
         MostrarCuenta(Cuenta);
     }
@@ -54,7 +56,7 @@ public partial class CajaBocetoWindow : Window
             : new List<FilaPedidoCuenta>
             {
                 new("—", "Sin pedidos individuales", Moneda(c.ConsumoTotal), Moneda(c.Pagado), Moneda(c.SaldoPendiente),
-                    c.SaldoPendiente > 0m ? "Saldo de la mesa" : "Sin saldo")
+                    c.EsCuentaCompletaSinDesglose ? "Cuenta completa · Seleccionada" : "Sin saldo")
             };
 
         TxtConsumo.Text = $"Consumo total: {Moneda(c.ConsumoTotal)}";
@@ -62,7 +64,9 @@ public partial class CajaBocetoWindow : Window
         TxtPendiente.Text = $"Saldo pendiente: {Moneda(c.SaldoPendiente)}";
         TxtSeleccionado.Text = Moneda(c.ImporteSeleccionado);
         TxtSeleccionDetalle.Text = c.Pedidos.Count == 0
-            ? "La mesa no tiene pedidos individuales; se considera el saldo pendiente de la mesa."
+            ? (c.EsCuentaCompletaSinDesglose
+                ? $"{SalonesMesasSimulacion.IndicadorCuentaCompletaSinDesglose}: se selecciona automáticamente el saldo pendiente completo."
+                : $"{SalonesMesasSimulacion.IndicadorSinSaldoPendiente}: no hay importe seleccionado para cobrar.")
             : c.PedidosSeleccionados.Count == 0
                 ? "Ningún pedido seleccionado para cobrar."
                 : $"Pedidos seleccionados: {string.Join(", ", c.PedidosSeleccionados)}.";

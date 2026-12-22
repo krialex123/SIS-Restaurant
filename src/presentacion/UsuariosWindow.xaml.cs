@@ -21,6 +21,8 @@ public partial class UsuariosWindow : Window
         _servicio = servicio;
         _sesion = sesion;
         InitializeComponent();
+        // Ajuste al área de trabajo del monitor (barra de tareas y escalado); permite redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         RolCombo.ItemsSource = Enum.GetValues<RolUsuario>();
         CargarSeleccion();
         Loaded += async (_, _) => await EjecutarAsync(null);

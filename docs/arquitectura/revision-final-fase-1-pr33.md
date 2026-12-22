@@ -77,3 +77,30 @@ Las comprobaciones manuales en Windows sobre la misma base del PR #42 siguen sie
 - **Automatizadas:** compilación y pruebas en Linux y GitHub Actions.
 - **Manuales:** recorrido en Windows con la base SQLite del PR #42 y capturas por resolución.
 - **Simuladas:** salones, mesas, selección de pedidos y bocetos; no representan cobros ni persistencia reales.
+
+## 9. Observaciones finales sobre `846d539` (diseño responsivo, `TxtSeleccion` y mesas sin desglose)
+
+### 9.1 Diseño responsivo
+- Lógica pura en `src/dominio/AjusteVentanaResponsiva.cs`: `Calcular(anchoDeseado, altoDeseado, anchoMinimoDeseado, altoMinimoDeseado, areaTrabajoIzquierda, areaTrabajoArriba, areaTrabajoAncho, areaTrabajoAlto)` devuelve `Ancho`, `Alto`, `AnchoMinimo`, `AltoMinimo`, `Izquierda`, `Arriba`. Garantiza que la ventana nunca supere el área de trabajo (ya descontada la barra de tareas y convertida por el escalado), que `mínimo <= tamaño <= área` y que quede centrada dentro del área visible. `CalcularAnchoPanelLateral` calcula el ancho proporcional del panel lateral.
+- Helper WPF `src/presentacion/Utilidades/VentanaResponsivaHelper.cs`: `AplicarAjusteResponsivo(...)` usa `SystemParameters.WorkArea`, fija `ResizeMode = CanResize`, `WindowStartupLocation = Manual` y posición dentro del área; cualquier error de ajuste se ignora para no impedir abrir la ventana.
+- Ventanas adaptadas (todos los `.xaml` de `src/presentacion` salvo `App.xaml` y `EstilosVentanas.xaml`, que son recursos):
+  - `MainWindow` (incluye el inicio de sesión con teclado virtual y los diálogos de cliente/multiventa, cobro, agregar producto, gerencia, reportes y cobro pendiente): `ResizeMode="CanResize"` en lugar de `CanMinimize`, tamaño inicial ajustado al área de trabajo, mínimos 900×560 acotados al área. Barra superior con alto automático y `WrapPanel`. Catálogo en `WrapPanel` dentro de `ScrollViewer`. Columna de detalle de venta con mínimo 330 y proporción mayor en anchos menores a 1180 (`SizeChanged`). Carrito en fila `*`; totales y botones en filas `Auto` inferiores con `MinHeight` 40/48. El inicio de sesión queda dentro de un `ScrollViewer` vertical. Los diálogos usan `MaxWidth`/`MaxHeight` con margen en lugar de anchos fijos; el panel de gerencia tiene scroll.
+  - `MesasWindow`: `CanResize`, ajuste al área, `--demo-mesas --tamano WxH` también acotado al monitor, panel lateral proporcional (300–420 px) según `SizeChanged`, filtros de salón en `WrapPanel`, scroll en tarjetas y detalle.
+  - `CajaAperturaWindow` (caja), `InventoryWindow` (inventario), `AnulacionesWindow`, `UsuariosWindow`, `RespaldoWindow`: `CanResize` y ajuste al área.
+  - `CajaBocetoWindow` y `CatalogoBocetoWindow`: `CanResize`, ajuste al área; el catálogo usa `WrapPanel` y el badge «Bloqueado» pasa de rojo (`#FEE2E2`/`#991B1B`) a gris pizarra (`#F1F5F9`/`#475569`). El rojo queda reservado a errores y acciones destructivas.
+- No existen archivos `LoginWindow`, `CajaWindow`, `InventarioWindow` ni `ReportesWindow`: el login es una capa dentro de `MainWindow`, la caja es `CajaAperturaWindow`, el inventario es `InventoryWindow` y los reportes son diálogos de `MainWindow`.
+
+### 9.2 Sincronización del resumen inferior (`TxtSeleccion`)
+- `DetalleMesaViewModel` expone el evento `SeleccionCambiada`, que se dispara en cada cambio individual de selección, en «Desmarcar todos», al cambiar de mesa y al limpiar el detalle.
+- `MesasWindow` se suscribe: `_detalle.SeleccionCambiada += (_, _) => ActualizarTextosSeleccion();`.
+- Los datos del resumen inferior se generan en dominio con `CrearResumenBarraSeleccion` (testeable); el formato de texto se aplica en presentación (`FormatoSimulacion.TextoBarraSeleccion`).
+- `M-04` (Consumo S/ 202.00 · Pagado S/ 46.00 · Pendiente S/ 156.00): todos los pendientes → S/ 156.00; solo `P-104` y `P-102` → S/ 88.00; todos desmarcados → S/ 0.00; `P-101` excluido; `P-103` suma S/ 14.00. Consumo, pagado y pendiente no cambian.
+
+### 9.3 Mesas sin pedidos individuales — criterio único
+- Si una mesa **no tiene pedidos individuales desglosados** y su **saldo pendiente es mayor que 0**, se opera como **cuenta completa de mesa**: se selecciona automáticamente el saldo pendiente completo (por ejemplo `M-02` → S/ 84.50, `M-03` → S/ 26.00). Se muestra el indicador «Cuenta completa de mesa sin desglose por comensal».
+- Si la mesa **no tiene saldo pendiente** (`M-01`, `T-05`), el importe seleccionado es S/ 0.00 y se indica «Sin saldo pendiente».
+- El cálculo único está en `SalonesMesasSimulacion.CalcularImporteSeleccionado`, usado por el resumen del panel lateral, por el resumen inferior y por `CuentaCajaSimulada`. Antes, el panel lateral y `TxtSeleccion` mostraban S/ 0.00 para `M-02` mientras el boceto de caja recibía S/ 84.50.
+
+### 9.4 Pruebas
+- `ObservacionesFinalesPr33Tests`: selección y resumen inferior de `M-04`, coherencia de mesas sin desglose, ajuste de ventana para 1280×680, 1366×728, 1920×1040, 1024×544 y 910×485, ancho del panel lateral y uso de `CanResize`/helper en todas las ventanas.
+- Automatizadas: compilación y pruebas en Linux y GitHub Actions. Manuales (pendientes en Windows): capturas en 1280×720, 1366×768 y 1920×1080 con ventana maximizada y redimensionada, y escalado 100 %, 125 % y 150 %. Simuladas: salones, mesas, selección y bocetos.

@@ -3,8 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SIS-Restaurant POS - Operación y Cobro Local"
         Height="820" Width="1366"
-        ResizeMode="CanMinimize"
+        MinHeight="560" MinWidth="900"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
+        SizeChanged="MainWindow_SizeChanged"
         Background="#F8FAFC"
         FontFamily="Segoe UI">
 
@@ -292,11 +294,11 @@
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="64"/>
+            <RowDefinition Height="Auto" MinHeight="64"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{StaticResource PrimaryRed}" Padding="24,0">
+        <Border Grid.Row="0" Background="{StaticResource PrimaryRed}" Padding="24,8" MinHeight="64">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -311,7 +313,7 @@
                     </Border>
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <WrapPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Content="CAJA" Click="BtnAbrirCajaSqlite_Click" Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Consultar o abrir turno de caja"/>
                     <Button Content="📊 GERENCIA" Click="BtnOpenGerenciaModal_Click"
                             Style="{StaticResource NavbarActionButtonStyle}" ToolTip="Abrir Panel de Gerencia, Caja, Reportes y Series"/>
@@ -353,7 +355,7 @@
                             </Button.Template>
                         </Button>
                     </StackPanel>
-                </StackPanel>
+                </WrapPanel>
             </Grid>
         </Border>
 
@@ -361,7 +363,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2.1*"/>
                 <ColumnDefinition Width="20"/>
-                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition x:Name="ColumnaDetalleVenta" Width="1*" MinWidth="330"/>
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0">
@@ -392,7 +394,7 @@
                                 </Border>
                             </WrapPanel>
 
-                            <Border Grid.Row="1" Margin="0,8,0,0" HorizontalAlignment="Stretch" MaxWidth="300" Height="38" Background="White" BorderBrush="#CBD5E1" BorderThickness="1.5"
+                            <Border Grid.Row="1" Margin="0,8,0,0" HorizontalAlignment="Left" Width="300" MaxWidth="300" Height="38" Background="White" BorderBrush="#CBD5E1" BorderThickness="1.5"
                                     CornerRadius="19" Padding="14,0,4,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -412,12 +414,12 @@
                             <ItemsControl x:Name="ProductsItemsControl">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <UniformGrid Columns="5" VerticalAlignment="Top"/>
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Top"/>
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Margin="6" Padding="8" Style="{StaticResource InteractiveProductCardStyle}"
+                                        <Border Width="156" Margin="6" Padding="8" Style="{StaticResource InteractiveProductCardStyle}"
                                                 Opacity="{Binding CardOpacity}"
                                                 MouseLeftButtonDown="ProductCard_MouseDown"
                                                 MouseLeftButtonUp="ProductCard_Click">
@@ -666,17 +668,17 @@
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="4" Content="Guardar pedido" Click="BtnGuardarPedidoSqlite_Click" Style="{StaticResource OutlineRedButtonStyle}" ToolTip="Guardar el pedido actual"/>
-                    <Button Grid.Column="0" Content="Cancelar Orden" Click="BtnCancelOrder_Click" Style="{StaticResource OutlineRedButtonStyle}"/>
-                    <Button Grid.Column="2" Content="🛵 Orden para Llevar" Click="BtnOpenTakeawayModal_Click" Style="{StaticResource OutlineRedButtonStyle}"/>
+                    <Button Grid.Column="4" Content="Guardar pedido" Click="BtnGuardarPedidoSqlite_Click" Style="{StaticResource OutlineRedButtonStyle}" MinHeight="40" ToolTip="Guardar el pedido actual"/>
+                    <Button Grid.Column="0" Content="Cancelar Orden" Click="BtnCancelOrder_Click" Style="{StaticResource OutlineRedButtonStyle}" MinHeight="40"/>
+                    <Button Grid.Column="2" Content="🛵 Orden para Llevar" Click="BtnOpenTakeawayModal_Click" Style="{StaticResource OutlineRedButtonStyle}" MinHeight="40"/>
                 </Grid>
 
-                <Button x:Name="BtnPay" Grid.Row="4" Content="Cobrar (S/ 0.00)" Click="BtnOpenCheckoutModal_Click" Style="{StaticResource RedButtonStyle}" FontSize="16"/>
+                <Button x:Name="BtnPay" Grid.Row="4" Content="Cobrar (S/ 0.00)" Click="BtnOpenCheckoutModal_Click" Style="{StaticResource RedButtonStyle}" FontSize="16" MinHeight="48"/>
             </Grid>
         </Grid>
 
         <Grid x:Name="ModalClienteOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="850" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="850" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -791,7 +793,7 @@
         </Grid>
 
         <Grid x:Name="ModalTakeawayOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="880" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="880" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -930,7 +932,7 @@
         </Grid>
 
         <Grid x:Name="ModalAddProductOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="460" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="460" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,16">
                         <TextBlock Text="➕ Agregar Nuevo Producto" FontSize="18" FontWeight="Bold" Foreground="{StaticResource PrimaryRed}"/>
@@ -1013,7 +1015,7 @@
         </Grid>
 
         <Grid x:Name="ModalCheckoutOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="670" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="670" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
@@ -1167,7 +1169,7 @@
         </Grid>
 
         <Grid x:Name="ModalInvoicePreviewOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="480" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <StackPanel>
@@ -1201,7 +1203,8 @@
         </Grid>
 
         <Grid x:Name="ModalGerenciaOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="1020" Background="White" CornerRadius="16" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="1020" Margin="12" Background="White" CornerRadius="16" Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <Grid Margin="0,0,0,18">
                         <StackPanel>
@@ -1290,11 +1293,12 @@
                         </Button>
                     </UniformGrid>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
 
         <Grid x:Name="ModalCashMovementOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="480" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
@@ -1355,7 +1359,7 @@
         </Grid>
 
         <Grid x:Name="ModalCashCloseOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="540" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="540" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
@@ -1432,7 +1436,7 @@
         </Grid>
 
         <Grid x:Name="ModalSeriesConfigOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="460" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="460" Margin="12" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <Grid Margin="0,0,0,14">
                         <StackPanel>
@@ -1501,7 +1505,7 @@
         </Grid>
 
         <Grid x:Name="ModalWinRepComprobantesOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="940" Height="530" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="940" Margin="12" MaxHeight="530" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -1559,7 +1563,7 @@
         </Grid>
 
         <Grid x:Name="ModalWinRepInternasOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="940" Height="530" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="940" Margin="12" MaxHeight="530" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -1617,7 +1621,7 @@
         </Grid>
 
         <Grid x:Name="ModalWinRepProductosOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="760" Height="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="760" Margin="12" MaxHeight="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -1648,7 +1652,7 @@
         </Grid>
 
         <Grid x:Name="ModalWinRepCierresOverlay" Grid.RowSpan="2" Background="#80000000" Visibility="Collapsed">
-            <Border Width="920" Height="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border MaxWidth="920" Margin="12" MaxHeight="480" Background="White" CornerRadius="14" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -1694,7 +1698,8 @@
                 </LinearGradientBrush>
             </Grid.Background>
 
-            <Border Width="420" Background="White" CornerRadius="16" Padding="24,20" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Border Width="420" MaxWidth="420" Margin="12" Background="White" CornerRadius="16" Padding="24,20" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border.Effect>
                     <DropShadowEffect Color="Black" BlurRadius="26" ShadowDepth="6" Opacity="0.35"/>
                 </Border.Effect>
@@ -1804,11 +1809,12 @@
                                Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>
+            </ScrollViewer>
         </Grid>
 
         <Grid x:Name="PanelCobroPendiente" Grid.RowSpan="2" Panel.ZIndex="1000" Background="#B0000000"
               Visibility="Collapsed" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
-            <Border Background="White" CornerRadius="12" Padding="24" Width="500" MaxWidth="500"
+            <Border Background="White" CornerRadius="12" Padding="24" MaxWidth="500" Margin="12"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <TextBlock Text="Recuperar cobro pendiente" FontSize="21" FontWeight="Bold" Foreground="#0F766E"/>

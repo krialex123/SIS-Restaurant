@@ -26,7 +26,7 @@ public partial class CatalogoBocetoWindow : Window
         new("CAT-01", "Café Pasado", "Bebidas", 5.00m, "Disponible", true, "Stock local: 24 · Sincronizado", "#DCFCE7", "#166534"),
         new("CAT-02", "Sándwich Mixto", "Carta", 8.00m, "Disponible", true, "Stock local: 12 · Sincronizado", "#DCFCE7", "#166534"),
         new("CAT-03", "Torta de Chocolate", "Postres", 11.50m, "Agotado", false, "Sin stock en sucursal", "#FEF3C7", "#92400E"),
-        new("CAT-04", "Combo QR Ejecutivo", "Promos", 18.00m, "Bloqueado", false, "Pendiente de validar tarifa en API", "#FEE2E2", "#991B1B")
+        new("CAT-04", "Combo QR Ejecutivo", "Promos", 18.00m, "Bloqueado", false, "Pendiente de validar tarifa en API", "#F1F5F9", "#475569")
     ];
 
     private string _filtroActual = "Todos";
@@ -34,6 +34,8 @@ public partial class CatalogoBocetoWindow : Window
     public CatalogoBocetoWindow()
     {
         InitializeComponent();
+        // Ajuste al área de trabajo del monitor (barra de tareas y escalado); permite redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         AplicarFiltros();
     }
 

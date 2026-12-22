@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SIS-Restaurant · Previa de Caja y Cuenta de Mesa (Boceto · Simulación)"
         Height="640" Width="980" MinHeight="520" MinWidth="820"
-        WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI">
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Segoe UI">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

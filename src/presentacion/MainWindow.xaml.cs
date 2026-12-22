@@ -98,6 +98,8 @@ public partial class MainWindow : Window
         _servicioRespaldo = respaldo ?? throw new ArgumentNullException(nameof(respaldo));
         _registroCobro = registroCobro ?? throw new ArgumentNullException(nameof(registroCobro));
         InitializeComponent();
+        // Ventana principal adaptable: se ajusta al área de trabajo (barra de tareas y escalado) y permite maximizar/redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         Closing += (_, args) => { if (_procesandoCobro || _operacionCliente || !IsEnabled) args.Cancel = true; else if (_sesion != null && _saleSessions.Any(x => x.Items.Count > 0) && MessageBox.Show("Solo se recuperarán los pedidos guardados. ¿Salir?", "Pedidos", MessageBoxButton.YesNo) != MessageBoxResult.Yes) args.Cancel = true; };
 
         // Los servicios SQLite son la única fuente de persistencia comercial.
@@ -106,6 +108,27 @@ public partial class MainWindow : Window
         HighlightSelectedCategoryButton();
 
         TxtLoginUser.Focus();
+    }
+
+    // =====================================================
+    // DISEÑO RESPONSIVO
+    // =====================================================
+
+    private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ColumnaDetalleVenta is null) return;
+        try
+        {
+            // En anchos reducidos el detalle de venta usa una proporción algo mayor para mantener legibles importes y botones.
+            var ancho = e.NewSize.Width > 0 ? e.NewSize.Width : ActualWidth;
+            ColumnaDetalleVenta.Width = ancho < 1180
+                ? new GridLength(1.25, GridUnitType.Star)
+                : new GridLength(1.0, GridUnitType.Star);
+        }
+        catch (Exception)
+        {
+            // El ajuste visual nunca debe interrumpir la venta en curso.
+        }
     }
 
     // =====================================================

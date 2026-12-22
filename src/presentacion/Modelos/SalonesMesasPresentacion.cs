@@ -19,6 +19,26 @@ public sealed record ColoresEstadoMesa(string BordeHex, string FondoHex, string 
 public static class FormatoSimulacion
 {
     public static string Moneda(decimal valor) => $"S/ {valor:0.00}";
+
+    /// <summary>Texto del resumen inferior de MesasWindow a partir de los datos de dominio.</summary>
+    public static string TextoBarraSeleccion(ResumenBarraSeleccion? r)
+    {
+        if (r is null) return string.Empty;
+        var cabecera = $"Seleccionada: {r.CodigoMesa} ({r.SalonNombre})";
+        if (r.TienePedidosIndividuales)
+        {
+            var pedidos = r.PedidosSeleccionados.Count == 0
+                ? "ningún pedido marcado"
+                : $"marcados: {string.Join(", ", r.PedidosSeleccionados)}";
+            return $"{cabecera} · {r.CantidadPedidos} pedidos / {r.CantidadComensales} comensales · Consumo: {Moneda(r.ConsumoTotal)} · Pagado: {Moneda(r.Pagado)} · Pendiente: {Moneda(r.SaldoPendiente)} · Seleccionado para cobrar: {Moneda(r.ImporteSeleccionado)} ({pedidos}) · Excluidos (pagados): {r.CantidadExcluidos} (Simulación)";
+        }
+
+        var estados = $"Ocupación: {r.Ocupacion} · QR: {r.Qr} · Prep: {r.Preparacion} · Pago: {r.Pago}";
+        var criterio = r.EsCuentaCompletaSinDesglose
+            ? SalonesMesasSimulacion.IndicadorCuentaCompletaSinDesglose
+            : SalonesMesasSimulacion.IndicadorSinSaldoPendiente;
+        return $"{cabecera} · {estados} · Consumo: {Moneda(r.ConsumoTotal)} · Pagado: {Moneda(r.Pagado)} · Pendiente: {Moneda(r.SaldoPendiente)} · Seleccionado para cobrar: {Moneda(r.ImporteSeleccionado)} · {criterio} (Simulación)";
+    }
 }
 
 public static class PaletaEstadosMesa
@@ -159,6 +179,9 @@ public sealed class DetalleMesaViewModel : ViewModelBase
 {
     private SeleccionCobroSimulada? _seleccion;
 
+    /// <summary>Se dispara en cada cambio de selección individual, Desmarcar todos, cambio de mesa o limpieza.</summary>
+    public event EventHandler? SeleccionCambiada;
+
     public MesaSimuladaViewModel? MesaVista { get; private set; }
     public MesaPrototipo? Mesa => MesaVista?.Mesa;
     public SeleccionCobroSimulada? Seleccion => _seleccion;
@@ -203,18 +226,23 @@ public sealed class DetalleMesaViewModel : ViewModelBase
     public string PendienteTexto => Resumen is null ? "-" : FormatoSimulacion.Moneda(Resumen.SaldoPendiente);
     public string SeleccionadoTexto => Resumen is null ? "-" : FormatoSimulacion.Moneda(Resumen.ImporteSeleccionado);
 
-    public string ResumenSeleccionTexto
+    /// <summary>Texto del resumen inferior (TxtSeleccion), generado desde los datos de dominio.</summary>
+    public string ResumenSeleccionTexto =>
+        FormatoSimulacion.TextoBarraSeleccion(SalonesMesasSimulacion.CrearResumenBarraSeleccion(Mesa, _seleccion));
+
+    /// <summary>Indicador de criterio de cobro para mesas sin desglose por comensal (vacío si no aplica).</summary>
+    public string IndicadorCuentaTexto
     {
         get
         {
-            if (Mesa is null || Resumen is null) return string.Empty;
-            var m = Mesa;
-            if (!m.TienePedidosIndividuales)
-                return $"Seleccionada: {m.EtiquetaMesa} ({m.SalonNombre}) · Ocupación: {m.Estado} · QR: {m.EstadoQr} · Prep: {m.EstadoPreparacion} · Pago: {m.EstadoPago} · {(m.TotalConsumoEfectivo > 0 ? FormatoSimulacion.Moneda(m.TotalConsumoEfectivo) : "Sin consumo")} (Simulación)";
-
-            return $"Seleccionada: {m.EtiquetaMesa} ({m.SalonNombre}) · {m.CantidadPedidos} pedidos / {m.CantidadComensales} comensales · Consumo: {ConsumoTexto} · Pagado: {PagadoTexto} · Pendiente: {PendienteTexto} · Seleccionado para cobrar: {SeleccionadoTexto} · Excluidos (pagados): {m.CantidadPedidosExcluidos} (Simulación)";
+            if (Mesa is null || Mesa.TienePedidosIndividuales) return string.Empty;
+            return SalonesMesasSimulacion.EsCuentaCompletaSinDesglose(Mesa)
+                ? $"{SalonesMesasSimulacion.IndicadorCuentaCompletaSinDesglose} · Seleccionado: {SeleccionadoTexto}"
+                : SalonesMesasSimulacion.IndicadorSinSaldoPendiente;
         }
     }
+
+    public bool MostrarIndicadorCuenta => Mesa is not null && !Mesa.TienePedidosIndividuales;
 
     /// <summary>Cuenta simulada para el boceto de caja, o null si no hay mesa seleccionada.</summary>
     public CuentaCajaSimulada? CrearCuentaParaCaja() =>
@@ -225,6 +253,8 @@ public sealed class DetalleMesaViewModel : ViewModelBase
         Notificar(nameof(SeleccionadoTexto));
         Notificar(nameof(ResumenSeleccionTexto));
         Notificar(nameof(Resumen));
+        Notificar(nameof(IndicadorCuentaTexto));
+        SeleccionCambiada?.Invoke(this, EventArgs.Empty);
     }
 
     private void NotificarTodo()
@@ -236,6 +266,7 @@ public sealed class DetalleMesaViewModel : ViewModelBase
         Notificar(nameof(ConsumoTexto));
         Notificar(nameof(PagadoTexto));
         Notificar(nameof(PendienteTexto));
+        Notificar(nameof(MostrarIndicadorCuenta));
         NotificarImportes();
     }
 }

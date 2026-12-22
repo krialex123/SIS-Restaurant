@@ -4,6 +4,7 @@
         Title="SIS-Restaurant · Salones y Mesas (Simulación)"
         Height="720" Width="1240"
         MinHeight="600" MinWidth="960"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Background="#F8FAFC"
         FontFamily="Segoe UI">
@@ -13,6 +14,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="EstilosVentanas.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
             <Style x:Key="FiltroSalonBtn" TargetType="Button">
                 <Setter Property="Background" Value="#FFFFFF"/>
@@ -123,8 +126,8 @@
                               ToolTip="Filtrar mesas por ocupación, QR, preparación o pago (simulación)"/>
                 </StackPanel>
 
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="PanelFiltrosSalon" Orientation="Horizontal"/>
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MaxHeight="140">
+                    <WrapPanel x:Name="PanelFiltrosSalon" Orientation="Horizontal"/>
                 </ScrollViewer>
             </DockPanel>
             <TextBlock Grid.Row="1" x:Name="TxtResumen"
@@ -138,7 +141,7 @@
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="360"/>
+                <ColumnDefinition x:Name="ColumnaDetalle" Width="360"/>
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0" Margin="0,0,12,0">
@@ -300,6 +303,11 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
+
+                        <Border Background="#F0FDFA" BorderBrush="#0F766E" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8"
+                                Visibility="{Binding MostrarIndicadorCuenta, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding IndicadorCuentaTexto}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                        </Border>
 
                         <DockPanel Margin="0,0,0,6">
                             <Button x:Name="BtnDesmarcarTodos" Content="Desmarcar todos" Click="BtnDesmarcarTodos_Click"

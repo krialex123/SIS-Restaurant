@@ -197,7 +197,8 @@ public sealed record ResumenMesaSimulada(
     decimal ImporteSeleccionado,
     int CantidadPedidos,
     int CantidadComensales,
-    int CantidadSeleccionados);
+    int CantidadSeleccionados,
+    bool EsCuentaCompletaSinDesglose = false);
 
 public sealed record ResultadoSeleccionFiltro(
     MesaPrototipo? MesaSeleccionada,
@@ -227,7 +228,8 @@ public sealed record CuentaCajaSimulada(
     IReadOnlyList<PedidoCuentaCajaSimulada> Pedidos,
     IReadOnlyList<string> PedidosSeleccionados,
     decimal ImporteSeleccionado,
-    bool EsCuentaPorDefecto);
+    bool EsCuentaPorDefecto,
+    bool EsCuentaCompletaSinDesglose = false);
 
 public static class SalonesMesasSimulacion
 {
@@ -236,6 +238,11 @@ public static class SalonesMesasSimulacion
 
     public const string MensajeSinMesaSeleccionada =
         "Ninguna mesa seleccionada. Elige una mesa del listado para ver su detalle (Simulación).";
+
+    /// <summary>Indicador único para mesas con saldo pendiente pero sin pedidos individuales desglosados.</summary>
+    public const string IndicadorCuentaCompletaSinDesglose = "Cuenta completa de mesa sin desglose por comensal";
+
+    public const string IndicadorSinSaldoPendiente = "Sin saldo pendiente";
 
     public const string MensajeSinResultados =
         "No hay mesas que coincidan con el salón y el estado seleccionados (Simulación).";
@@ -327,15 +334,63 @@ public static class SalonesMesasSimulacion
         return new ResultadoSeleccionFiltro(null, false, false, MensajeSinMesaSeleccionada);
     }
 
+    /// <summary>
+    /// Criterio único del importe seleccionado para cobrar:
+    /// - Con pedidos individuales: suma del saldo restante de los pedidos marcados.
+    /// - Sin pedidos individuales desglosados y con saldo pendiente > 0: cuenta completa de mesa,
+    ///   se selecciona automáticamente el saldo pendiente completo.
+    /// - Sin saldo pendiente: 0.
+    /// </summary>
+    public static decimal CalcularImporteSeleccionado(MesaPrototipo mesa, SeleccionCobroSimulada? seleccion)
+    {
+        if (mesa.TienePedidosIndividuales)
+            return (seleccion ?? new SeleccionCobroSimulada(mesa.PedidosEfectivos)).ImporteSeleccionado;
+        return mesa.SaldoPendienteEfectivo > 0m ? mesa.SaldoPendienteEfectivo : 0m;
+    }
+
+    /// <summary>True si la mesa se opera como cuenta completa (saldo pendiente sin desglose por comensal).</summary>
+    public static bool EsCuentaCompletaSinDesglose(MesaPrototipo mesa) =>
+        !mesa.TienePedidosIndividuales && mesa.SaldoPendienteEfectivo > 0m;
+
     public static ResumenMesaSimulada CalcularResumen(MesaPrototipo mesa, SeleccionCobroSimulada? seleccion) =>
         new(
             mesa.TotalConsumoEfectivo,
             mesa.TotalPagadoEfectivo,
             mesa.SaldoPendienteEfectivo,
-            seleccion?.ImporteSeleccionado ?? 0m,
+            CalcularImporteSeleccionado(mesa, seleccion),
             mesa.CantidadPedidos,
             mesa.CantidadComensales,
-            seleccion?.CantidadSeleccionados ?? 0);
+            mesa.TienePedidosIndividuales ? (seleccion?.CantidadSeleccionados ?? 0) : 0,
+            EsCuentaCompletaSinDesglose(mesa));
+
+    /// <summary>
+    /// Datos (sin formato de presentación) del resumen inferior de MesasWindow.
+    /// Devuelve null si no hay mesa seleccionada.
+    /// </summary>
+    public static ResumenBarraSeleccion? CrearResumenBarraSeleccion(MesaPrototipo? mesa, SeleccionCobroSimulada? seleccion)
+    {
+        if (mesa is null) return null;
+        var r = CalcularResumen(mesa, seleccion);
+        return new ResumenBarraSeleccion(
+            mesa.EtiquetaMesa,
+            mesa.SalonNombre,
+            mesa.Estado,
+            mesa.EstadoQr,
+            mesa.EstadoPreparacion,
+            mesa.EstadoPago,
+            r.ConsumoTotal,
+            r.Pagado,
+            r.SaldoPendiente,
+            r.ImporteSeleccionado,
+            mesa.CantidadPedidos,
+            mesa.CantidadComensales,
+            mesa.CantidadPedidosExcluidos,
+            mesa.TienePedidosIndividuales,
+            r.EsCuentaCompletaSinDesglose,
+            mesa.TienePedidosIndividuales
+                ? (seleccion ?? new SeleccionCobroSimulada(mesa.PedidosEfectivos)).PedidosSeleccionados.Select(p => p.Codigo).ToList()
+                : Array.Empty<string>());
+    }
 
     /// <summary>Construye la cuenta simulada que se muestra en el boceto de caja.</summary>
     public static CuentaCajaSimulada CrearCuentaCaja(MesaPrototipo mesa, SeleccionCobroSimulada? seleccion, bool esCuentaPorDefecto = false)
@@ -357,8 +412,9 @@ public static class SalonesMesasSimulacion
             mesa.SaldoPendienteEfectivo,
             pedidos,
             seleccion.PedidosSeleccionados.Select(p => p.Codigo).ToList(),
-            mesa.TienePedidosIndividuales ? seleccion.ImporteSeleccionado : mesa.SaldoPendienteEfectivo,
-            esCuentaPorDefecto);
+            CalcularImporteSeleccionado(mesa, seleccion),
+            esCuentaPorDefecto,
+            EsCuentaCompletaSinDesglose(mesa));
     }
 
     public static CuentaCajaSimulada CrearCuentaCajaPorDefecto()
@@ -459,3 +515,22 @@ public static class SalonesMesasSimulacion
         return errores;
     }
 }
+
+/// <summary>Datos del resumen inferior (TxtSeleccion) de MesasWindow; el formato de texto se aplica en presentación.</summary>
+public sealed record ResumenBarraSeleccion(
+    string CodigoMesa,
+    string SalonNombre,
+    string Ocupacion,
+    string Qr,
+    string Preparacion,
+    string Pago,
+    decimal ConsumoTotal,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    decimal ImporteSeleccionado,
+    int CantidadPedidos,
+    int CantidadComensales,
+    int CantidadExcluidos,
+    bool TienePedidosIndividuales,
+    bool EsCuentaCompletaSinDesglose,
+    IReadOnlyList<string> PedidosSeleccionados);
