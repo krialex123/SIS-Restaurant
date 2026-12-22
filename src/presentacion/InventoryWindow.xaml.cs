@@ -21,6 +21,8 @@ public partial class InventoryWindow : Window
         _sesion = sesion ?? throw new ArgumentNullException(nameof(sesion));
         if (_sesion.Rol != "Administrador") throw new UnauthorizedAccessException("Se requiere un administrador.");
         InitializeComponent();
+        // Ajuste al área de trabajo del monitor (barra de tareas y escalado); permite redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         Loaded += async (_, _) => await RefreshAsync();
     }
 

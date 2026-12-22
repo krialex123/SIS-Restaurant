@@ -1,9 +1,9 @@
 <Window x:Class="CafeDeMamaOliPOS.InventoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Inventario | Café de Mamá Oli" Width="740" Height="560"
-        MinWidth="620" MinHeight="480" WindowStartupLocation="CenterOwner"
-        Background="#FFF7F7" FontFamily="Segoe UI">
+        Title="Inventario | SIS-Restaurant" Width="740" Height="560"
+        MinWidth="620" MinHeight="480" ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC" FontFamily="Segoe UI">
     <Window.Resources><ResourceDictionary Source="EstilosVentanas.xaml"/></Window.Resources>
     <Grid Margin="24">
         <Grid.RowDefinitions>
@@ -11,7 +11,7 @@
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,16">
-            <TextBlock Text="Control de inventario" FontSize="24" FontWeight="Bold" Foreground="#B91C1C"/>
+            <TextBlock Text="Control de inventario" FontSize="24" FontWeight="Bold" Foreground="#0F766E"/>
             <TextBlock Text="Selecciona un producto y registra una entrada o salida de existencias." TextWrapping="Wrap"/>
         </StackPanel>
         <DataGrid x:Name="ProductsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
@@ -33,11 +33,11 @@
             </Grid>
             <TextBlock Text="Motivo obligatorio" Margin="0,8,0,0"/>
             <TextBox x:Name="ReasonText" Height="32"/>
-            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#991B1B"/>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#0F766E"/>
         </StackPanel>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button x:Name="RefreshButton" Content="Actualizar" Padding="14,7" Click="Refresh_Click" Margin="0,0,8,0"/>
-            <Button x:Name="SaveButton" Content="Registrar movimiento" Background="#B91C1C" Foreground="White" Padding="14,7" Click="Save_Click" IsEnabled="False" Margin="0,0,8,0"/>
+            <Button x:Name="SaveButton" Content="Registrar movimiento" Background="#0F766E" Foreground="White" Padding="14,7" Click="Save_Click" IsEnabled="False" Margin="0,0,8,0"/>
             <Button x:Name="CloseButton" Content="Cerrar" Padding="14,7" Click="Close_Click"/>
         </StackPanel>
     </Grid>

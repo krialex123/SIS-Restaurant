@@ -11,7 +11,7 @@ public partial class RespaldoWindow : Window
     private readonly SesionUsuarioDto _sesion;
     private bool _ocupado;
     public RespaldoWindow(IRespaldoLocalServicio servicio, SesionUsuarioDto sesion)
-    { _servicio = servicio; _sesion = sesion; InitializeComponent(); }
+    { _servicio = servicio; _sesion = sesion; InitializeComponent(); Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight); }
 
     private string? Destino(string prefijo)
     {

@@ -23,6 +23,8 @@ public partial class CajaAperturaWindow : Window
         _caja = caja;
         _sesion = sesion;
         InitializeComponent();
+        // Ajuste al área de trabajo del monitor (barra de tareas y escalado); permite redimensionar.
+        Utilidades.VentanaResponsivaHelper.AplicarAjusteResponsivo(this, Width, Height, MinWidth, MinHeight);
         Loaded += async (_, _) => await ActualizarAsync();
     }
 

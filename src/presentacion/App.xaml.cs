@@ -3,6 +3,7 @@ using System.Windows;
 using System.IO;
 using System.Linq;
 using CafeDeMamaOliPOS;
+using CafeDeMamaOliPOS.Bocetos;
 using Microsoft.EntityFrameworkCore;
 using PosCafeteria.Infraestructura.Persistencia;
 using PosCafeteria.Infraestructura.Servicios;
@@ -21,6 +22,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (AbrirVentanaDemostracion(e.Args))
+            return;
+
         try
         {
             // Se conserva la ruta y las migraciones de Alexander.
@@ -43,6 +47,32 @@ public partial class App : Application
                 "Inicio del POS", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
+    }
+
+    private bool AbrirVentanaDemostracion(string[] args)
+    {
+        if (args.Any(a => string.Equals(a, "--demo-mesas", StringComparison.OrdinalIgnoreCase)))
+        {
+            MainWindow = new MesasWindow(MesasWindow.LeerTamanoDemo(args));
+            MainWindow.Show();
+            return true;
+        }
+
+        if (args.Any(a => string.Equals(a, "--demo-boceto-caja", StringComparison.OrdinalIgnoreCase)))
+        {
+            MainWindow = new CajaBocetoWindow();
+            MainWindow.Show();
+            return true;
+        }
+
+        if (args.Any(a => string.Equals(a, "--demo-boceto-catalogo", StringComparison.OrdinalIgnoreCase)))
+        {
+            MainWindow = new CatalogoBocetoWindow();
+            MainWindow.Show();
+            return true;
+        }
+
+        return false;
     }
 
     private void IniciarPedidos(string ruta)

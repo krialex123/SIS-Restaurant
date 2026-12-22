@@ -1,0 +1,400 @@
+<Window x:Class="CafeDeMamaOliPOS.MesasWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SIS-Restaurant · Salones y Mesas (Simulación)"
+        Height="720" Width="1240"
+        MinHeight="600" MinWidth="960"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="EstilosVentanas.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+            <Style x:Key="FiltroSalonBtn" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="14,8"/>
+                <Setter Property="Margin" Value="0,0,8,0"/>
+                <Setter Property="MinHeight" Value="38"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bdr"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}">
+                                <TextBlock Text="{TemplateBinding Content}"
+                                           ToolTip="{TemplateBinding Content}"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bdr" Property="BorderBrush" Value="#115E59"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Bdr" Property="Background" Value="#F1F5F9"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="FiltroSalonBtnActivo" TargetType="Button" BasedOn="{StaticResource FiltroSalonBtn}">
+                <Setter Property="Background" Value="#0F766E"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#0F766E"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Encabezado con accesos de demostración a bocetos y botón Cerrar acotado -->
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="16,12" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Text="Salones y Mesas" FontSize="20" FontWeight="Bold" Foreground="White" Margin="0,0,10,0"/>
+                        <Border Background="#0F766E" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                            <TextBlock Text="Simulación" FontSize="11" FontWeight="Bold" Foreground="#F0FDFA"/>
+                        </Border>
+                    </WrapPanel>
+                    <TextBlock Text="Vista operativa de salones · Estados de ocupación, QR, preparación y pago (datos simulados)"
+                               FontSize="12" Foreground="#CBD5E1" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Button x:Name="BtnAbrirBocetoCaja"
+                            Content="Boceto Caja (Demo)"
+                            Click="BtnAbrirBocetoCaja_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Height="38" Padding="12,0" Margin="0,0,8,0"
+                            ToolTip="Abrir boceto de caja en modo demostración (sin alterar ventas ni caja)"/>
+                    <Button x:Name="BtnAbrirBocetoCatalogo"
+                            Content="Boceto Catálogo (Demo)"
+                            Click="BtnAbrirBocetoCatalogo_Click"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Height="38" Padding="12,0" Margin="0,0,8,0"
+                            ToolTip="Abrir boceto de catálogo en modo demostración (sin alterar inventario)"/>
+                    <Button Content="Cerrar"
+                            Click="BtnCerrar_Click"
+                            Width="Auto" MinWidth="104" Height="38" Padding="16,0"
+                            Background="#FFFFFF" Foreground="#1E293B"
+                            FontWeight="Bold" BorderThickness="0" Cursor="Hand"/>
+                </WrapPanel>
+            </Grid>
+        </Border>
+
+        <!-- Barra de filtros con scroll horizontal + resumen -->
+        <Grid Grid.Row="1" Margin="0,0,0,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Grid.Row="0" LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <TextBlock Text="Estado:" VerticalAlignment="Center" Margin="0,0,6,0" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    <ComboBox x:Name="CmbFiltroEstado"
+                              Width="185"
+                              Height="34"
+                              VerticalContentAlignment="Center"
+                              ToolTip="Filtrar mesas por ocupación, QR, preparación o pago (simulación)"/>
+                </StackPanel>
+
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MaxHeight="140">
+                    <WrapPanel x:Name="PanelFiltrosSalon" Orientation="Horizontal"/>
+                </ScrollViewer>
+            </DockPanel>
+            <TextBlock Grid.Row="1" x:Name="TxtResumen"
+                       Margin="0,8,0,0"
+                       FontWeight="SemiBold"
+                       Foreground="#334155"
+                       TextWrapping="Wrap"/>
+        </Grid>
+
+        <!-- Área principal: tarjetas a la izquierda + detalle de mesa (360 px sin recortes) a la derecha -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="ColumnaDetalle" Width="360"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="0,0,12,0">
+            <Border x:Name="TxtSinResultados" Visibility="Collapsed" Background="White" BorderBrush="#CBD5E1" BorderThickness="1"
+                    CornerRadius="8" Padding="24" VerticalAlignment="Top">
+                <StackPanel>
+                    <TextBlock Text="Sin resultados" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6"/>
+                    <TextBlock Text="No hay mesas que coincidan con el salón y el estado seleccionados. Cambia el salón o elige «Todos» en Estado."
+                               FontSize="12.5" Foreground="#475569" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="ListaMesas">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="252" MinHeight="196" Margin="0,0,12,12" Padding="14"
+                                    Background="White" CornerRadius="8"
+                                    BorderBrush="{Binding BordeEstadoHex}" BorderThickness="2">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <DockPanel Grid.Row="0" LastChildFill="False">
+                                        <TextBlock Text="{Binding EtiquetaMesa}" FontSize="17" FontWeight="Bold"
+                                                   Foreground="#0F172A" DockPanel.Dock="Left"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding EtiquetaMesa}" MaxWidth="112"/>
+                                        <Border Background="{Binding FondoEstadoHex}" CornerRadius="4" Padding="8,2"
+                                                DockPanel.Dock="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Estado}" FontSize="11" FontWeight="Bold"
+                                                       Foreground="{Binding TextoEstadoHex}" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
+                                    </DockPanel>
+
+                                    <StackPanel Grid.Row="1" Margin="0,8,0,10">
+                                        <TextBlock Text="{Binding SalonNombre}" FontSize="12" Foreground="#475569"
+                                                   TextWrapping="Wrap" ToolTip="{Binding SalonNombre}"/>
+                                        <TextBlock Text="{Binding CapacidadTexto}" FontSize="11.5" Foreground="#64748B"
+                                                   Margin="0,2,0,6"/>
+
+                                        <!-- Estados combinados: QR, Preparación y Pago -->
+                                        <WrapPanel>
+                                            <Border Background="{Binding QrBadgeFondoHex}" CornerRadius="4" Padding="6,2" Margin="0,0,4,4">
+                                                <TextBlock Text="{Binding EtiquetaQr}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding QrBadgeTextoHex}"/>
+                                            </Border>
+                                            <Border Background="{Binding PrepBadgeFondoHex}" CornerRadius="4" Padding="6,2" Margin="0,0,4,4">
+                                                <TextBlock Text="{Binding EtiquetaPreparacion}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding PrepBadgeTextoHex}"/>
+                                            </Border>
+                                            <Border Background="{Binding PagoBadgeFondoHex}" CornerRadius="4" Padding="6,2" Margin="0,0,4,4">
+                                                <TextBlock Text="{Binding EtiquetaPago}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding PagoBadgeTextoHex}"/>
+                                            </Border>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <DockPanel Grid.Row="2" LastChildFill="False" VerticalAlignment="Bottom">
+                                        <TextBlock Text="{Binding ConsumoTexto}" FontSize="14" FontWeight="Bold"
+                                                   Foreground="#0F172A" VerticalAlignment="Center"
+                                                   ToolTip="{Binding ConsumoTexto}"/>
+                                        <Button Content="Seleccionar"
+                                                Tag="{Binding}"
+                                                Click="BtnSeleccionarMesa_Click"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                DockPanel.Dock="Right"
+                                                MinHeight="32" Padding="12,4" Margin="8,0,0,0"
+                                                FontSize="12"/>
+                                    </DockPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            </Grid>
+
+            <!-- Panel lateral de detalle de mesa seleccionada (360 px, fluido y sin recortes) -->
+            <Border Grid.Column="1" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="PanelDetalleMesa">
+                        <StackPanel x:Name="PanelSinSeleccion" Visibility="Collapsed">
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="Detalle de mesa" FontSize="16" FontWeight="Bold" Foreground="#0F172A" DockPanel.Dock="Left"/>
+                                <Border Background="#F0FDFA" BorderBrush="#0F766E" BorderThickness="1" CornerRadius="10"
+                                        Padding="8,2" DockPanel.Dock="Right" VerticalAlignment="Top">
+                                    <TextBlock Text="Simulación" FontSize="10.5" FontWeight="Bold" Foreground="#0F766E"/>
+                                </Border>
+                            </DockPanel>
+                            <TextBlock x:Name="TxtSinSeleccion"
+                                       Text="Ninguna mesa seleccionada. Elige una mesa del listado para ver su detalle (Simulación)."
+                                       FontSize="12.5" Foreground="#475569" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel x:Name="PanelContenidoDetalle">
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock x:Name="TxtDetalleTitulo" Text="Detalle de mesa" FontSize="16" FontWeight="Bold"
+                                       Foreground="#0F172A" TextWrapping="Wrap" DockPanel.Dock="Left"/>
+                            <Border Background="#F0FDFA" BorderBrush="#0F766E" BorderThickness="1" CornerRadius="10"
+                                    Padding="8,2" DockPanel.Dock="Right" VerticalAlignment="Top">
+                                <TextBlock Text="Simulación" FontSize="10.5" FontWeight="Bold" Foreground="#0F766E"/>
+                            </Border>
+                        </DockPanel>
+
+                        <TextBlock x:Name="TxtDetalleSalon" Text="Selecciona una mesa para revisar sus estados y pedidos."
+                                   FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                        <!-- Los 4 estados juntos sin recorte -->
+                        <WrapPanel x:Name="PanelEstadosDetalle" Margin="0,0,0,10">
+                            <Border x:Name="BdrDetalleOcupacion" Background="#E2E8F0" CornerRadius="4" Padding="7,3" Margin="0,0,6,6">
+                                <TextBlock x:Name="TxtDetalleOcupacion" Text="Ocupación: -" FontSize="11" FontWeight="SemiBold" Foreground="#1E293B" TextWrapping="Wrap"/>
+                            </Border>
+                            <Border x:Name="BdrDetalleQr" Background="#CCFBF1" CornerRadius="4" Padding="7,3" Margin="0,0,6,6">
+                                <TextBlock x:Name="TxtDetalleQr" Text="QR: -" FontSize="11" FontWeight="SemiBold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                            </Border>
+                            <Border x:Name="BdrDetallePrep" Background="#E0F2FE" CornerRadius="4" Padding="7,3" Margin="0,0,6,6">
+                                <TextBlock x:Name="TxtDetallePrep" Text="Prep: -" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" TextWrapping="Wrap"/>
+                            </Border>
+                            <Border x:Name="BdrDetallePago" Background="#FEF3C7" CornerRadius="4" Padding="7,3" Margin="0,0,6,6">
+                                <TextBlock x:Name="TxtDetallePago" Text="Pago: -" FontSize="11" FontWeight="SemiBold" Foreground="#B45309" TextWrapping="Wrap"/>
+                            </Border>
+                        </WrapPanel>
+
+                        <!-- Resumen numérico de importes (Consumo / Pagado / Pendiente / Seleccionado) -->
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0" Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,4,4">
+                                <StackPanel>
+                                    <TextBlock Text="Consumo total" FontSize="10.5" Foreground="#475569"/>
+                                    <TextBlock Text="{Binding ConsumoTexto}" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="0" Grid.Column="1" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="4,0,0,4">
+                                <StackPanel>
+                                    <TextBlock Text="Pagado" FontSize="10.5" Foreground="#166534"/>
+                                    <TextBlock Text="{Binding PagadoTexto}" FontSize="13.5" FontWeight="Bold" Foreground="#15803D" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="1" Grid.Column="0" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,4,0">
+                                <StackPanel>
+                                    <TextBlock Text="Saldo pendiente" FontSize="10.5" Foreground="#92400E"/>
+                                    <TextBlock Text="{Binding PendienteTexto}" FontSize="13.5" FontWeight="Bold" Foreground="#B45309" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="1" Grid.Column="1" Background="#F0FDFA" BorderBrush="#0F766E" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="4,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Seleccionado para cobrar" FontSize="10.5" Foreground="#0F766E" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SeleccionadoTexto}" FontSize="13.5" FontWeight="Bold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Background="#F0FDFA" BorderBrush="#0F766E" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,8"
+                                Visibility="{Binding MostrarIndicadorCuenta, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding IndicadorCuentaTexto}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                        </Border>
+
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="BtnDesmarcarTodos" Content="Desmarcar todos" Click="BtnDesmarcarTodos_Click"
+                                    DockPanel.Dock="Right" Padding="8,3" MinHeight="26" FontSize="11"
+                                    ToolTip="Desmarca todos los pedidos: el importe seleccionado queda en S/ 0.00"/>
+                            <TextBlock x:Name="TxtTituloPedidos" Text="Pedidos individuales por comensal"
+                                       FontSize="13" FontWeight="Bold" Foreground="#0F172A" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="TxtSinPedidos"
+                                   Text="Esta mesa no registra pedidos individuales en la simulación."
+                                   FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,6"/>
+
+                        <ItemsControl x:Name="ListaPedidosDetalle" ItemsSource="{Binding Pedidos}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <CheckBox IsChecked="{Binding EstaSeleccionadoParaCobro, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          IsEnabled="{Binding PuedeSeleccionarseParaCobro}"
+                                                          VerticalAlignment="Center" Margin="0,0,6,0"
+                                                          DockPanel.Dock="Left"
+                                                          ToolTip="Los pedidos pagados quedan excluidos de la selección de cobro"/>
+                                                <TextBlock DockPanel.Dock="Left" FontWeight="Bold" FontSize="12" Foreground="#0F172A" TextWrapping="Wrap">
+                                                    <Run Text="{Binding Codigo, Mode=OneWay}"/>
+                                                    <Run Text=" · "/>
+                                                    <Run Text="{Binding Comensal, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </DockPanel>
+
+                                            <TextBlock Text="{Binding Descripcion}" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="20,0,0,4"/>
+
+                                            <Border Background="{Binding EstadoCobroFondoHex}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" Margin="20,0,0,6">
+                                                <TextBlock Text="{Binding EstadoCobroEtiqueta}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding EstadoCobroTextoHex}" TextWrapping="Wrap"/>
+                                            </Border>
+
+                                            <Grid Margin="20,0,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Importe" FontSize="10" Foreground="#64748B"/>
+                                                    <TextBlock Text="{Binding TotalTexto}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="Pagado" FontSize="10" Foreground="#64748B"/>
+                                                    <TextBlock Text="{Binding PagadoTexto}" FontSize="11.5" FontWeight="SemiBold" Foreground="#15803D"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Saldo" FontSize="10" Foreground="#64748B"/>
+                                                    <TextBlock Text="{Binding SaldoTexto}" FontSize="11.5" FontWeight="Bold" Foreground="#B45309"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- Barra inferior de selección y leyenda con colores exactos coincidentes con las tarjetas -->
+        <Border Grid.Row="3" Background="White" CornerRadius="6" Padding="12,10"
+                BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="TxtSeleccion"
+                           Text="Selecciona una mesa para ver su detalle (Simulación)."
+                           FontWeight="SemiBold" Foreground="#334155"
+                           TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="■ Disponible" Foreground="#15803D" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="■ Ocupada" Foreground="#1E293B" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="■ Reservada" Foreground="#1D4ED8" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="■ Fuera de servicio" Foreground="#475569" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• QR activo" Foreground="#0F766E" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• QR por confirmar" Foreground="#92400E" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• Pend. aceptación" Foreground="#7C3AED" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• En preparación" Foreground="#0369A1" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• Listo" Foreground="#0F766E" FontWeight="SemiBold" Margin="0,0,12,2"/>
+                    <TextBlock Text="• Pend. cobro / Pago parcial" Foreground="#B45309" FontWeight="SemiBold"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
